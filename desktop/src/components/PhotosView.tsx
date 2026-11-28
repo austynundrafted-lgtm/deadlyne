@@ -316,6 +316,11 @@ function PhotoMenu({ photo, selected, children }: { photo: Photo; selected: bool
         <ContextMenuItem disabled={!s().captionClipboard} onSelect={() => s().pasteCaptions()}>
           Paste caption info <ContextMenuShortcut>⌥{mod}V</ContextMenuShortcut>
         </ContextMenuItem>
+        <ContextMenuItem onSelect={() => s().copyAdjust()}>Copy adjustments</ContextMenuItem>
+        <ContextMenuItem disabled={!s().adjustClipboard} onSelect={() => s().pasteAdjust()}>
+          Paste adjustments
+        </ContextMenuItem>
+        <ContextMenuItem onSelect={() => useUI.getState().open("xmp")}>XMP metadata…</ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuItem onSelect={() => openExport("selected")}>
           Export {them}… <ContextMenuShortcut>⇧{mod}E</ContextMenuShortcut>
@@ -344,8 +349,8 @@ function PhotoMenu({ photo, selected, children }: { photo: Photo; selected: bool
 const PhotoCard = memo(function PhotoCard({ photo: p, width, selected, focused, resume, onPointerDown, onOpen, onToggleTag, onRate, ref, className, style, ...rest }: CardProps) {
   const scope = useStore((s) => s.fileScope)
   const file = primaryFile(p, scope)
-  const src = thumbUrl(file, p.rotated)
-  const tiny = tinyThumbUrl(file, p.rotated)
+  const src = thumbUrl(file, p.rotated, p.adjust)
+  const tiny = tinyThumbUrl(file, p.rotated, p.adjust)
   const name = photoFileName(p, scope)
   const kind = scope === "both" ? p.kind : name.split(".").pop()?.toUpperCase()
   const [failedSrc, setFailedSrc] = useState<string | null>(null)

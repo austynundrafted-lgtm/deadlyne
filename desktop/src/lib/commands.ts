@@ -105,6 +105,7 @@ export const commands: Record<string, () => void> = {
   },
   "edit-caption": onSheet((s) => s.focusCaption()),
   "copy-caption": onSheet((s) => s.copyCaptions()),
+  xmp: onSheet(() => useUI.getState().open("xmp")),
   "paste-caption": onSheet((s) => s.pasteCaptions()),
   "fill-credits": onSheet((s) => s.fillCredits() || useUI.getState().open("profile")),
   codes: workspace("codes"),

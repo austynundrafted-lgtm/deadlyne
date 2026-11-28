@@ -10,6 +10,7 @@
 //! On Windows the same URLs arrive as `http://thumb.localhost/<path>`; `convertFileSrc` in the
 //! frontend builds the right form for each platform.
 
+use crate::develop::{self, Adjust};
 use crate::{jpeg_meta, raw};
 use percent_encoding::percent_decode_str;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -42,6 +43,10 @@ enum Job {
 struct Pending {
     job: Job,
     path: String,
+    /// `?adj=`: tonal adjustments to draw (see `develop`).
+    adjust: Option<Adjust>,
+    /// `?edge=`: a smaller loupe preview, quick to redraw while a slider moves.
+    edge: Option<u32>,
     responder: UriSchemeResponder,
 }
 
@@ -101,9 +106,12 @@ fn work() {
         };
         let _access = crate::data::access(Path::new(&request.path)).ok();
         let body = match request.job {
-            Job::Thumb => thumbnail(&request.path),
-            Job::Tiny => tiny(&request.path),
-            Job::Preview => preview(Path::new(&request.path)).map(Arc::new),
+            Job::Thumb => thumbnail(&request.path, request.adjust),
+            Job::Tiny => tiny(&request.path, request.adjust),
+            Job::Preview => match (request.adjust, request.edge) {
+                (None, None) => preview(Path::new(&request.path)).map(Arc::new),
+                (adjust, edge) => adjusted_preview(Path::new(&request.path), adjust, edge).map(Arc::new),
+            },
         };
         let response = match body {
             Some(bytes) => Response::builder()
@@ -120,14 +128,18 @@ fn work() {
 pub fn serve(request: Request<Vec<u8>>, responder: UriSchemeResponder, kind: Kind) {
     let raw_path = request.uri().path().trim_start_matches('/');
     let path = percent_decode_str(raw_path).decode_utf8_lossy().to_string();
-    let tiny = request.uri().query().is_some_and(|q| q.split('&').any(|p| p == "tiny"));
+    let params: Vec<&str> = request.uri().query().map(|q| q.split('&').collect()).unwrap_or_default();
+    let param = |key: &str| params.iter().find_map(|p| p.strip_prefix(key).and_then(|v| v.strip_prefix('=')));
+    let tiny = params.contains(&"tiny");
+    let adjust = param("adj").map(|v| percent_decode_str(v).decode_utf8_lossy().to_string()).and_then(|v| Adjust::parse(&v));
+    let edge = param("edge").and_then(|v| v.parse::<u32>().ok()).map(|e| e.clamp(200, 8000));
     let job = match kind {
         Kind::Preview => Job::Preview,
         Kind::Thumb if tiny => Job::Tiny,
         Kind::Thumb => Job::Thumb,
     };
     let q = queue();
-    q.pending.lock().unwrap_or_else(|e| e.into_inner()).push(Pending { job, path, responder });
+    q.pending.lock().unwrap_or_else(|e| e.into_inner()).push(Pending { job, path, adjust, edge, responder });
     q.ready.notify_one();
 }
 
@@ -138,11 +150,23 @@ pub fn thumbs_wanted(paths: Vec<String>) {
     queue().ready.notify_all();
 }
 
-/// Drops a file's cached thumbnails after its orientation changes.
+/// Drops a file's cached thumbnails (adjusted ones too) after its orientation changes.
 pub fn forget(path: &str) {
     let mut c = cache().lock().unwrap_or_else(|e| e.into_inner());
     c.remove(path);
-    c.remove(&tiny_key(path));
+    let prefix = format!("{path}\0");
+    let keys: Vec<String> = c.order.iter().filter(|k| k.starts_with(&prefix)).cloned().collect();
+    for k in keys {
+        c.remove(&k);
+    }
+}
+
+/// Cache key for a thumbnail variant: the path alone for the plain one.
+fn variant_key(path: &str, tiny: bool, adjust: Option<Adjust>) -> String {
+    match (tiny, adjust) {
+        (false, None) => path.to_string(),
+        (tiny, adjust) => format!("{path}\0{}{:?}", if tiny { "tiny" } else { "" }, adjust),
+    }
 }
 
 /// The selected file's orientation, independent of the paired photo's metadata. A RAW's
@@ -190,38 +214,61 @@ fn neutralize_orientation(jpeg: &mut [u8]) {
     }
 }
 
-fn thumbnail(path: &str) -> Option<Arc<Vec<u8>>> {
-    if let Some(hit) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(path) {
+fn thumbnail(path: &str, adjust: Option<Adjust>) -> Option<Arc<Vec<u8>>> {
+    let key = variant_key(path, false, adjust);
+    if let Some(hit) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return Some(hit);
     }
     let p = Path::new(path);
     let jpeg = raw::extract(p, raw::PreviewKind::Thumbnail)?;
     let orientation = crate::rotate::effective(p);
-    let bytes = Arc::new(render(&jpeg, orientation, THUMB_EDGE)?);
-    cache().lock().unwrap_or_else(|e| e.into_inner()).insert(path.to_string(), bytes.clone());
+    let bytes = Arc::new(render(&jpeg, orientation, THUMB_EDGE, adjust)?);
+    cache().lock().unwrap_or_else(|e| e.into_inner()).insert(key, bytes.clone());
     Some(bytes)
-}
-
-fn tiny_key(path: &str) -> String {
-    format!("{path}\0tiny")
 }
 
 /// The small preview the camera already made (about 160 px), upright: a few kilobytes read
 /// from the start of the file, ready in a millisecond or two.
-fn tiny(path: &str) -> Option<Arc<Vec<u8>>> {
-    let key = tiny_key(path);
+fn tiny(path: &str, adjust: Option<Adjust>) -> Option<Arc<Vec<u8>>> {
+    let key = variant_key(path, true, adjust);
     if let Some(hit) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return Some(hit);
     }
     let p = Path::new(path);
     let jpeg = raw::extract_tiny(p)?;
-    let bytes = Arc::new(render(&jpeg, crate::rotate::effective(p), TINY_EDGE)?);
+    let bytes = Arc::new(render(&jpeg, crate::rotate::effective(p), TINY_EDGE, adjust)?);
     cache().lock().unwrap_or_else(|e| e.into_inner()).insert(key, bytes.clone());
     Some(bytes)
 }
 
-/// Decodes at a reduced size, rotates upright and re-encodes.
-fn render(jpeg: &[u8], orientation: u32, edge: u32) -> Option<Vec<u8>> {
+/// The loupe's preview with adjustments drawn in, optionally smaller (`edge`) while a slider
+/// moves. Left in sensor orientation with no EXIF, like `preview`: the loupe rotates it.
+fn adjusted_preview(path: &Path, adjust: Option<Adjust>, edge: Option<u32>) -> Option<Vec<u8>> {
+    let jpeg = raw::extract(path, raw::PreviewKind::Full)?;
+    let mut decoder = jpeg_decoder::Decoder::new(std::io::Cursor::new(&jpeg));
+    decoder.read_info().ok()?;
+    let info = decoder.info()?;
+    let (w, h) = match edge {
+        Some(edge) => {
+            let long = info.width.max(info.height) as u32;
+            let fit = |e: u16| ((e as u32 * edge.min(long)) / long).max(1) as u16;
+            decoder.scale(fit(info.width), fit(info.height)).ok()?
+        }
+        None => (info.width, info.height),
+    };
+    let pixels = decoder.decode().ok()?;
+    let mut rgb = to_rgb(decoder.info()?.pixel_format, pixels);
+    if let Some(a) = adjust {
+        develop::apply_lut(&mut rgb, &develop::lut(&a));
+    }
+    let img = image::RgbImage::from_raw(w as u32, h as u32, rgb)?;
+    let mut out = Vec::with_capacity(jpeg.len());
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, if edge.is_some() { 85 } else { 92 }).encode_image(&img).ok()?;
+    Some(out)
+}
+
+/// Decodes at a reduced size, draws any adjustments, rotates upright and re-encodes.
+fn render(jpeg: &[u8], orientation: u32, edge: u32, adjust: Option<Adjust>) -> Option<Vec<u8>> {
     let mut decoder = jpeg_decoder::Decoder::new(std::io::Cursor::new(jpeg));
     decoder.read_info().ok()?;
     let info = decoder.info()?;
@@ -231,7 +278,10 @@ fn render(jpeg: &[u8], orientation: u32, edge: u32) -> Option<Vec<u8>> {
     let fit = |e: u16| ((e as u32 * edge.min(long)) / long).max(1) as u16;
     let (w, h) = decoder.scale(fit(info.width), fit(info.height)).ok()?;
     let pixels = decoder.decode().ok()?;
-    let rgb = to_rgb(decoder.info()?.pixel_format, pixels);
+    let mut rgb = to_rgb(decoder.info()?.pixel_format, pixels);
+    if let Some(a) = adjust {
+        develop::apply_lut(&mut rgb, &develop::lut(&a));
+    }
     let img = upright(image::RgbImage::from_raw(w as u32, h as u32, rgb)?, orientation);
     let mut out = Vec::with_capacity(96 << 10);
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 82).encode_image(&img).ok()?;
@@ -432,7 +482,7 @@ mod tests {
         println!("metadata: {:?}  first: {:?}", t.elapsed(), metas.first());
         let t = std::time::Instant::now();
         let sample = &photos[..photos.len().min(200)];
-        let sizes: Vec<usize> = sample.par_iter().map(|p| super::thumbnail(&p.id).map(|b| b.len()).unwrap_or(0)).collect();
+        let sizes: Vec<usize> = sample.par_iter().map(|p| super::thumbnail(&p.id, None).map(|b| b.len()).unwrap_or(0)).collect();
         println!("thumbnails: {} in {:?} (parallel), failures {}, avg {} KB", sample.len(), t.elapsed(),
                  sizes.iter().filter(|s| **s == 0).count(), sizes.iter().sum::<usize>() / sizes.len().max(1) / 1024);
         let t = std::time::Instant::now();

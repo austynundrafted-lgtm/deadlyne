@@ -4,7 +4,7 @@
 import { invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import { create } from "zustand"
-import type { Photo } from "@/lib/api"
+import { isAdjusted, type Adjust, type Photo } from "@/lib/api"
 import { SEND_FILES, type SendFiles } from "@/lib/ftp"
 import { getSetting, setSetting } from "@/lib/settings"
 
@@ -100,7 +100,7 @@ export function exportName(pattern: string, p: Photo, shoot: string, seq: number
 
 /** The files to write for each photo, with their names. A missing photo has none of the chosen files. */
 export function exportItems(photos: Photo[], files: ExportFiles, rename: ((p: Photo, seq: number) => string) | null) {
-  const items: { files: ExportFile[] }[] = []
+  const items: { files: ExportFile[]; adjust?: Adjust }[] = []
   let missing = 0
   photos.forEach((p, i) => {
     const base = rename ? rename(p, i + 1) : null
@@ -110,7 +110,8 @@ export function exportItems(photos: Photo[], files: ExportFiles, rename: ((p: Ph
       missing++
       return
     }
-    items.push({ files: real.map((src) => ({ src, name: base ? base + extension(src) : fileName(src) })) })
+    // Adjustments are drawn into exported JPGs; RAWs carry them in their sidecar.
+    items.push({ files: real.map((src) => ({ src, name: base ? base + extension(src) : fileName(src) })), ...(isAdjusted(p.adjust) ? { adjust: p.adjust } : {}) })
   })
   return { items, missing, files: items.reduce((n, i) => n + i.files.length, 0) }
 }

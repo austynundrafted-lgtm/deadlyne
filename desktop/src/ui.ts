@@ -1,7 +1,7 @@
 // Which dialogs are open. Kept apart from the photo store so opening one never re-renders the grid.
 import { create } from "zustand"
 
-type Dialog = "profile" | "ingest" | "send" | "ftpServers" | "shortcuts" | "export" | "deleteAccount" | "rename"
+type Dialog = "profile" | "ingest" | "send" | "ftpServers" | "shortcuts" | "export" | "deleteAccount" | "rename" | "xmp"
 
 export type RenameWhich = "tagged" | "selected" | "all"
 
@@ -16,6 +16,8 @@ interface UIState {
   shortcuts: boolean
   export: boolean
   rename: boolean
+  /** The XMP metadata inspector for the focused photo. */
+  xmp: boolean
   /** What the rename dialog starts with. */
   renameWhich: RenameWhich
   /** What the send dialog starts with. */
@@ -42,6 +44,7 @@ export const useUI = create<UIState>((set) => ({
   shortcuts: false,
   export: false,
   rename: false,
+  xmp: false,
   renameWhich: "selected",
   sendWhich: "tagged",
   exportWhich: "tagged",

@@ -33,12 +33,14 @@ pub struct Sidecar {
     pub captions: Captions,
     pub tag: Option<bool>,
     pub orientation: Option<u32>,
+    /// Tonal adjustments in Camera Raw's own fields.
+    pub adjust: crate::develop::Adjust,
 }
 
 pub fn read_all(sidecar: &Path) -> Option<Sidecar> {
     let _access = crate::data::access(sidecar).ok()?;
     let text = std::fs::read_to_string(sidecar).ok()?;
-    Some(Sidecar { culling: read_culling(&text), captions: read_captions(&text), tag: explicit_tag(&text), orientation: orientation(&text) })
+    Some(Sidecar { culling: read_culling(&text), captions: read_captions(&text), tag: explicit_tag(&text), orientation: orientation(&text), adjust: crate::develop::read(&text) })
 }
 
 /// `tiff:Orientation` in a sidecar: how Lightroom and Camera Raw rotate a RAW without touching it.
@@ -139,6 +141,19 @@ pub fn set_orientation(sidecar: &Path, ext: &str, orientation: u32) -> std::io::
     text = set("tiff:Orientation", Some(&orientation.to_string()), &text);
     if !text.contains("xmlns:tiff=") {
         text = insert_attribute("xmlns:tiff=\"http://ns.adobe.com/tiff/1.0/\"", &text);
+    }
+    write_atomic(sidecar, text.as_bytes())
+}
+
+/// Rewrites a sidecar's text with `edit`, creating the sidecar when there is none. `edit`
+/// returning the text unchanged for a missing sidecar writes nothing.
+pub fn edit_sidecar(sidecar: &Path, ext: &str, edit: impl FnOnce(&str) -> String) -> std::io::Result<()> {
+    let _access = crate::data::access(sidecar)?;
+    let existing = std::fs::read_to_string(sidecar).ok();
+    let base = existing.clone().unwrap_or_else(|| template(ext));
+    let text = edit(&base);
+    if existing.is_none() && text == base {
+        return Ok(());
     }
     write_atomic(sidecar, text.as_bytes())
 }
@@ -284,7 +299,7 @@ fn description_tag_end_from(text: &str, start: usize) -> Option<usize> {
     None
 }
 
-fn remove_element(name: &str, text: &str) -> String {
+pub(crate) fn remove_element(name: &str, text: &str) -> String {
     let n = regex::escape(name);
     let re = Regex::new(&format!(r"\n?[ \t]*<{n}(\s*/>|>[\s\S]*?</{n}>)")).unwrap();
     re.replace_all(text, "").into_owned()
@@ -304,7 +319,7 @@ fn escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-fn unescape(s: &str) -> String {
+pub(crate) fn unescape(s: &str) -> String {
     s.replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&quot;", "\"")
@@ -315,7 +330,7 @@ fn unescape(s: &str) -> String {
 }
 
 /// Attribute form (`xmp:Rating="3"`) or element form (`<xmp:Rating>3</xmp:Rating>`).
-fn value(name: &str, text: &str) -> Option<String> {
+pub(crate) fn value(name: &str, text: &str) -> Option<String> {
     let n = regex::escape(name);
     for pattern in [format!(r#"\s{n}="([^"]*)""#), format!("<{n}>([^<]*)</{n}>")] {
         if let Some(c) = Regex::new(&pattern).ok()?.captures(text) {
@@ -326,7 +341,7 @@ fn value(name: &str, text: &str) -> Option<String> {
 }
 
 /// Sets (or with `None`, removes) a simple property, preserving everything else.
-fn set(name: &str, val: Option<&str>, text: &str) -> String {
+pub(crate) fn set(name: &str, val: Option<&str>, text: &str) -> String {
     let n = regex::escape(name);
     let attr = Regex::new(&format!(r#"\s*{n}="[^"]*""#)).unwrap();
     let elem = Regex::new(&format!(r"\s*<{n}>[^<]*</{n}>")).unwrap();
@@ -366,7 +381,7 @@ fn description_start_tag_end(text: &str) -> Option<(usize, usize)> {
 }
 
 /// Inserts an attribute into the first `<rdf:Description …>` start tag.
-fn insert_attribute(attribute: &str, text: &str) -> String {
+pub(crate) fn insert_attribute(attribute: &str, text: &str) -> String {
     let Some((start, end)) = description_start_tag_end(text) else { return text.to_string() };
     let self_closing = end > start + 16 && text.as_bytes()[end - 1] == b'/';
     let at = if self_closing { end - 1 } else { end };

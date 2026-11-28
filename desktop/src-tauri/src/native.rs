@@ -188,6 +188,27 @@ pub struct RecentItem {
     pub name: String,
 }
 
+/// Starts the system's dictation in the focused text field, as Edit › Start Dictation does.
+/// Spoken words arrive as ordinary typing, so code replacements still expand. macOS asks to
+/// turn Dictation on the first time if it's off. Returns false where there's no such command.
+#[tauri::command]
+pub fn start_dictation(app: AppHandle) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app.run_on_main_thread(|| {
+            let Some(mtm) = objc2::MainThreadMarker::new() else { return };
+            let ns_app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+            unsafe { ns_app.sendAction_to_from(objc2::sel!(startDictation:), None, None) };
+        });
+        true
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        false
+    }
+}
+
 #[tauri::command]
 pub fn menu_state(app: AppHandle, state: MenuState) {
     #[cfg(target_os = "macos")]
@@ -375,6 +396,7 @@ mod menu {
                 &b.item("copy-caption", "Copy Caption Info", Some("Alt+CmdOrCtrl+C"))?,
                 &b.item("paste-caption", "Paste Caption Info", Some("Alt+CmdOrCtrl+V"))?,
                 &b.item("fill-credits", "Fill Credits from Profile", Some("Alt+CmdOrCtrl+P"))?,
+                &b.item("xmp", "XMP Metadata…", None)?,
                 &b.sep()?,
                 &b.item("codes", "Code Replacements", None)?,
             ],
@@ -533,7 +555,7 @@ mod menu {
                 on(id, s.has_photos);
             }
             for id in [
-                "reveal", "open-default", "trash", "edit-caption", "copy-caption", "paste-caption", "fill-credits", "tag", "rate:0",
+                "reveal", "open-default", "trash", "edit-caption", "copy-caption", "paste-caption", "fill-credits", "xmp", "tag", "rate:0",
                 "rate:1", "rate:2", "rate:3", "rate:4", "rate:5", "label:0", "label:1", "label:2", "label:3", "label:none", "loupe", "zoom",
                 "rotate-left", "rotate-right",
             ] {

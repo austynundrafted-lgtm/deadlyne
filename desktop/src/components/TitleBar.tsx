@@ -315,6 +315,10 @@ function PhotoActions() {
           Fill credits from profile <DropdownMenuShortcut>⌥{mod}P</DropdownMenuShortcut>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => s().copyAdjust()}>Copy adjustments</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => s().pasteAdjust()}>Paste adjustments</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => commands.xmp()}>XMP metadata…</DropdownMenuItem>
+        <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={revealTarget}>
           {revealLabel} <DropdownMenuShortcut>⇧{mod}R</DropdownMenuShortcut>
         </DropdownMenuItem>

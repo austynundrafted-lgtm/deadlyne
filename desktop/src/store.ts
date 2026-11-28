@@ -15,13 +15,16 @@ import {
   photoFileName,
   renamePhotos as renameFiles,
   rotatePhotos as rotateFiles,
+  saveAdjustments,
   saveCaptions,
   saveCulling,
+  NO_ADJUST,
   scanFolder,
   splitKeywords,
   transferPhotos,
   trashPhotos,
   type CaptionField,
+  type Adjust,
   type Captions,
   type Culling,
   type FileScope,
@@ -95,6 +98,7 @@ interface State {
   jpegMode: JpegMode
   profile: Profile | null
   captionClipboard: Captions | null
+  adjustClipboard: Adjust | null
   /** Shown while a copy/move/trash runs. */
   busy: string | null
   /** Bumped to ask the caption panel to focus the Caption field. */
@@ -134,6 +138,10 @@ interface State {
   commitCaption: (field: CaptionField, value: string, removedKeywords: string[], ids: string[]) => void
   copyCaptions: () => void
   pasteCaptions: () => void
+  /** Sets tonal adjustments on the targets (or `ids`) and saves them. */
+  setAdjust: (adjust: Adjust, ids?: string[]) => void
+  copyAdjust: () => void
+  pasteAdjust: () => void
   /** Photographer, Credit and Copyright from the profile. False when there's no profile yet. */
   fillCredits: () => boolean
   transfer: (photos: Photo[], destination: string, moveFiles: boolean) => Promise<void>
@@ -268,6 +276,7 @@ export const useStore = create<State>((set, get) => ({
   jpegMode: "xmpAndIim",
   profile: null,
   captionClipboard: null,
+  adjustClipboard: null,
   busy: null,
   captionFocusRequest: 0,
 
@@ -333,6 +342,7 @@ export const useStore = create<State>((set, get) => ({
             // The camera lock comes from the file, whatever was culled while details loaded.
             ...(untouched ? details.culling : { locked: details.culling.locked }),
             captions: p.captions === initial.captions ? details.captions : p.captions,
+            adjust: p.adjust === initial.adjust ? details.adjust : p.adjust,
           }
         })
         loaded.sort((a, b) => (a.meta?.captured ?? "").localeCompare(b.meta?.captured ?? ""))
@@ -523,6 +533,28 @@ export const useStore = create<State>((set, get) => ({
     const changed = updatePhotos(get, set, ids, (p) => ({ ...p, captions: { ...clip, keywords: [...clip.keywords] } }))
     saveCaptions(changed, [...CAPTION_FIELDS], get().jpegMode).then((failed) => reportFailures(failed, "captions"))
     toast(`Pasted caption info onto ${changed.length} photo${changed.length === 1 ? "" : "s"}`)
+  },
+
+  setAdjust: (adjust, ids) => {
+    const targets = new Set(ids ?? targetPhotos(get()).map((p) => p.id))
+    if (!targets.size) return
+    const changed = updatePhotos(get, set, targets, (p) => ({ ...p, adjust: { ...adjust } }))
+    saveAdjustments(changed).then((failed) => reportFailures(failed, "adjustments"))
+  },
+
+  copyAdjust: () => {
+    const p = targetPhotos(get())[0]
+    if (!p) return
+    set({ adjustClipboard: { ...NO_ADJUST, ...p.adjust } })
+    toast(`Copied adjustments from ${photoFileName(p, get().fileScope)}`)
+  },
+
+  pasteAdjust: () => {
+    const clip = get().adjustClipboard
+    const ids = targetPhotos(get()).map((p) => p.id)
+    if (!clip || !ids.length) return
+    get().setAdjust(clip, ids)
+    toast(`Pasted adjustments onto ${ids.length} photo${ids.length === 1 ? "" : "s"}`)
   },
 
   fillCredits: () => {
