@@ -188,6 +188,52 @@ pub struct RecentItem {
     pub name: String,
 }
 
+/// Lightroom Classic first, then Lightroom (the cloud app, direct or Mac App Store).
+#[cfg(target_os = "macos")]
+const LIGHTROOMS: [&str; 3] = ["com.adobe.LightroomClassicCC7", "com.adobe.lightroomCC", "com.adobe.mas.lightroomCC"];
+
+/// Hands photos to Lightroom, which opens its own import screen for them. Their XMP (captions,
+/// ratings, labels, adjustments) is read there: a RAW's sidecar beside it, a JPG's inside it.
+/// Returns the name of the Lightroom app used.
+#[tauri::command]
+pub fn open_in_lightroom(paths: Vec<String>) -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_app_kit::{NSWorkspace, NSWorkspaceOpenConfiguration};
+        use objc2_foundation::{NSArray, NSString, NSURL};
+        if paths.is_empty() {
+            return Err("Choose some photos first.".into());
+        }
+        #[allow(unused_mut)]
+        let mut apps: Vec<String> = LIGHTROOMS.iter().map(|s| s.to_string()).collect();
+        // Development builds can point this at another app to test the hand-off.
+        #[cfg(debug_assertions)]
+        if let Ok(id) = std::env::var("DEADLYNE_LIGHTROOM_BUNDLE") {
+            apps = vec![id];
+        }
+        objc2::rc::autoreleasepool(|_| {
+            let workspace = NSWorkspace::sharedWorkspace();
+            let app = apps
+                .iter()
+                .find_map(|id| workspace.URLForApplicationWithBundleIdentifier(&NSString::from_str(id)))
+                .ok_or("Lightroom isn’t installed on this Mac.")?;
+            // The sandboxed store build passes its access on to Lightroom while these are held.
+            let _leases = paths.iter().map(|p| crate::data::access(Path::new(p))).collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+            let urls: Vec<_> = paths.iter().map(|p| NSURL::fileURLWithPath(&NSString::from_str(p))).collect();
+            let config = NSWorkspaceOpenConfiguration::configuration();
+            config.setActivates(true);
+            workspace.openURLs_withApplicationAtURL_configuration_completionHandler(&NSArray::from_retained_slice(&urls), &app, &config, None);
+            let name = app.URLByDeletingPathExtension().and_then(|u| u.lastPathComponent()).map(|n| n.to_string());
+            Ok(name.unwrap_or_else(|| "Lightroom".into()))
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = paths;
+        Err("Sending to Lightroom is available on the Mac.".into())
+    }
+}
+
 /// Starts the system's dictation in the focused text field, as Edit › Start Dictation does.
 /// Spoken words arrive as ordinary typing, so code replacements still expand. macOS asks to
 /// turn Dictation on the first time if it's off. Returns false where there's no such command.
@@ -356,6 +402,7 @@ mod menu {
                 &b.item("copy-tagged", "Copy Tagged Photos To…", Some("Shift+CmdOrCtrl+C"))?,
                 &b.item("move-tagged", "Move Tagged Photos To…", Some("Shift+CmdOrCtrl+M"))?,
                 &b.item("rename", "Rename Photos…", None)?,
+                &b.item("lightroom", "Send Tagged to Lightroom", None)?,
                 &b.sep()?,
                 &b.item("reveal", "Show in Finder", Some("Shift+CmdOrCtrl+R"))?,
                 &b.item("open-default", "Open in Default App", Some("CmdOrCtrl+E"))?,
@@ -551,7 +598,7 @@ mod menu {
             let targets = s.photos && s.has_targets;
             on("new-folder", s.in_folder);
             on("caption-panel", s.in_folder);
-            for id in ["export", "send", "copy-tagged", "move-tagged", "select-tagged", "rename"] {
+            for id in ["export", "send", "copy-tagged", "move-tagged", "select-tagged", "rename", "lightroom"] {
                 on(id, s.has_photos);
             }
             for id in [

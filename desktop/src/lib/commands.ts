@@ -3,7 +3,7 @@
 // command checks for itself that it makes sense right now, because the menu can ask at any time.
 import { toast } from "sonner"
 import { LABELS, type Label } from "@/lib/api"
-import { askTrash, copyOrMove, openExport, openFolderDialog, openTargets, revealTarget } from "@/lib/actions"
+import { askTrash, copyOrMove, openExport, openFolderDialog, openTargets, revealTarget, sendToLightroom } from "@/lib/actions"
 import { newFolder } from "@/lib/folders"
 import { checkForUpdates } from "@/lib/updates"
 import { continueReviewing } from "@/lib/viewing"
@@ -106,6 +106,7 @@ export const commands: Record<string, () => void> = {
   "edit-caption": onSheet((s) => s.focusCaption()),
   "copy-caption": onSheet((s) => s.copyCaptions()),
   xmp: onSheet(() => useUI.getState().open("xmp")),
+  lightroom: () => void sendToLightroom("tagged"),
   "paste-caption": onSheet((s) => s.pasteCaptions()),
   "fill-credits": onSheet((s) => s.fillCredits() || useUI.getState().open("profile")),
   codes: workspace("codes"),

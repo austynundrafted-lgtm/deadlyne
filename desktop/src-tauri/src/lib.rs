@@ -74,7 +74,7 @@ pub fn run() {
             library::viewing_load, library::viewing_mark, library::viewing_reset, library::viewing_transfer, library::viewing_relocate,
             library::folder_stats, library::folder_contents, library::docs_info, library::add_documents, library::move_documents,
             library::create_folder, library::rename_path, library::trash_path, library::quick_look,
-            native::take_opened_paths, native::start_dictation, native::menu_state, native::menu_recents,
+            native::take_opened_paths, native::start_dictation, native::open_in_lightroom, native::menu_state, native::menu_recents,
             store_bridge::store_pick, store_bridge::store_restore_access, store_bridge::store_authorize, store_bridge::store_import_data])
         .build(tauri::generate_context!())
         .expect("error while building Deadlyne");

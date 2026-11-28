@@ -6,8 +6,8 @@ import { useVirtualizer } from "@tanstack/react-virtual"
 import { Check, Eye, Lock, MessageSquareText, Play, RotateCcw, RotateCw, Star, X } from "lucide-react"
 import { useShallow } from "zustand/react/shallow"
 import { FILE_SCOPES, LABELS, photoFileName, primaryFile, thumbsWanted, thumbUrl, tinyThumbUrl, type Photo } from "@/lib/api"
-import { askTrash, copyOrMove, openExport, openTargets, revealTarget } from "@/lib/actions"
-import { captureTime, exposureLine, isIPad, labelColor, mod, openLabel, plural, revealLabel, trashAction } from "@/lib/format"
+import { askTrash, copyOrMove, openExport, openTargets, revealTarget, sendToLightroom } from "@/lib/actions"
+import { captureTime, exposureLine, isIPad, isMac, labelColor, mod, openLabel, plural, revealLabel, trashAction } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { photoKey, useViewTracker } from "@/lib/viewing"
 import { THUMB_MAX, THUMB_MIN, useStore, useVisiblePhotos } from "@/store"
@@ -331,6 +331,7 @@ function PhotoMenu({ photo, selected, children }: { photo: Photo; selected: bool
         <ContextMenuItem onSelect={() => copyOrMove("selected", false)}>Copy {them} to…</ContextMenuItem>
         <ContextMenuItem onSelect={() => copyOrMove("selected", true)}>Move {them} to…</ContextMenuItem>
         <ContextMenuItem onSelect={() => useUI.getState().openSend("selected")}>Send {them} via FTP…</ContextMenuItem>
+        {isMac && <ContextMenuItem onSelect={() => void sendToLightroom("selected")}>Send {them} to Lightroom</ContextMenuItem>}
         <ContextMenuItem onSelect={revealTarget}>
           {revealLabel} <ContextMenuShortcut>⇧{mod}R</ContextMenuShortcut>
         </ContextMenuItem>

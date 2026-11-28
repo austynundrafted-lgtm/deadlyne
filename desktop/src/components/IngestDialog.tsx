@@ -45,6 +45,9 @@ export interface IngestPrefs {
   eject: boolean
   /** What happens when a camera card is inserted (Mac and Windows; iPadOS doesn't tell apps). */
   onCard: OnCard
+  /** Only the photos tagged (protected) on the camera, remembered for every card. A card with
+   *  none of them ingests nothing and says so rather than copying everything. */
+  cameraTaggedOnly: boolean
 }
 
 export type OnCard = "nothing" | "open" | "ingest"
@@ -65,6 +68,7 @@ const DEFAULT_PREFS: IngestPrefs = {
   skipExisting: true,
   eject: false,
   onCard: "open",
+  cameraTaggedOnly: false,
 }
 
 /** The ingest running now, shared by the dialog and Home. */
@@ -127,8 +131,14 @@ async function autoIngest(card: Card) {
   const prefs = useIngest.getState().prefs
   const [info, space] = await Promise.all([inspectSource(card.path), freeSpace(prefs.destination!)])
   if (!info.photos) return
-  if (space !== null && info.bytes > space) {
-    toast.error(`Not enough room to ingest ${card.name}`, { description: `${formatBytes(space)} free, ${formatBytes(info.bytes)} needed.` })
+  const tagged = prefs.cameraTaggedOnly
+  if (tagged && !info.locked) {
+    toast(`No photos on ${card.name} are tagged on the camera`, { description: "Choose what to ingest in the Ingest window." })
+    return openIngestFor(card)
+  }
+  const [count, bytes] = tagged ? [info.locked, info.lockedBytes] : [info.photos, info.bytes]
+  if (space !== null && bytes > space) {
+    toast.error(`Not enough room to ingest ${card.name}`, { description: `${formatBytes(space)} free, ${formatBytes(bytes)} needed.` })
     return openIngestFor(card)
   }
   const cancel = (open: boolean) => {
@@ -140,7 +150,7 @@ async function autoIngest(card: Card) {
   }
   const id = toast(`Ingesting ${card.name} in ${AUTO_DELAY_S} seconds`, {
     // Folders are dated by each photo's capture day, so name the destination and job, not a folder.
-    description: `${plural(info.photos, "photo")} (${formatBytes(info.bytes)}) to ${prefs.destination!.split(/[\\/]/).filter(Boolean).pop()}${prefs.job.trim() ? ` · ${prefs.job.trim()}` : ""}`,
+    description: `${plural(count, tagged ? "camera-tagged photo" : "photo")} (${formatBytes(bytes)}) to ${prefs.destination!.split(/[\\/]/).filter(Boolean).pop()}${prefs.job.trim() ? ` · ${prefs.job.trim()}` : ""}`,
     duration: Infinity,
     action: { label: "Open Ingest", onClick: () => cancel(true) },
     cancel: { label: "Cancel", onClick: () => cancel(false) },
@@ -152,7 +162,7 @@ async function autoIngest(card: Card) {
     toast.dismiss(id)
     const now = useIngest.getState()
     if (now.running || !now.cards.some((c) => c.path === card.path)) return
-    void runIngest(ingestOptions(card.path, now.prefs, 1, false))
+    void runIngest(ingestOptions(card.path, now.prefs, 1, now.prefs.cameraTaggedOnly))
     useUI.getState().open("ingest")
   }, AUTO_DELAY_S * 1000)
   pendingAuto = { path: card.path, timer, toast: id }
@@ -237,9 +247,6 @@ export function IngestDialog() {
   const [info, setInfo] = useState<SourceInfo | null>(null)
   const [space, setSpace] = useState<number | null>(null)
   const [firstSeq, setFirstSeq] = useState(1)
-  // Only the photos protected on the camera. Chosen per card, never remembered: a later card
-  // with nothing locked must not ingest nothing.
-  const [lockedOnly, setLockedOnly] = useState(false)
 
   const sources = useMemo(() => [...cards.map((c) => c.path), ...customSources.filter((s) => !cards.some((c) => c.path === s))], [cards, customSources])
 
@@ -259,7 +266,6 @@ export function IngestDialog() {
   const needsAccess = card?.granted === false
   useEffect(() => {
     setInfo(null)
-    setLockedOnly(false)
     if (source && !needsAccess) inspectSource(source).then(setInfo)
   }, [source, needsAccess, inspected])
 
@@ -270,7 +276,9 @@ export function IngestDialog() {
 
   const close = () => useUI.getState().open("ingest", false)
   const example = names(prefs, firstSeq)
-  const onlyLocked = lockedOnly && !!info?.locked
+  const onlyLocked = prefs.cameraTaggedOnly
+  // Remembered across cards, so a card with none tagged must not quietly ingest nothing.
+  const noneTagged = onlyLocked && !!info && !info.locked
   const needed = info ? (onlyLocked ? info.lockedBytes : info.bytes) : 0
   const tooBig = info && space !== null && needed > space
   const sourceLabel = (p: string) => cards.find((c) => c.path === p)?.name ?? p
@@ -361,27 +369,31 @@ export function IngestDialog() {
                 )}
               </Field>
 
-              {!!info?.locked && (
-                <Field>
-                  <FieldLabel id="ingest-which-label">Photos</FieldLabel>
-                  <ToggleGroup
-                    type="single"
-                    variant="outline"
-                    value={lockedOnly ? "locked" : "all"}
-                    onValueChange={(v) => v && setLockedOnly(v === "locked")}
-                    className="w-full"
-                    aria-labelledby="ingest-which-label"
-                  >
-                    <ToggleGroupItem value="all" className={cn("flex-1", CHOICE)}>
-                      All ({info.photos.toLocaleString()})
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="locked" className={cn("flex-1", CHOICE)}>
-                      <Lock /> Locked on camera ({info.locked.toLocaleString()})
-                    </ToggleGroupItem>
-                  </ToggleGroup>
-                  <FieldDescription>The photos you protected on the camera. They arrive already tagged.</FieldDescription>
-                </Field>
-              )}
+              <Field>
+                <FieldLabel id="ingest-which-label">Photos</FieldLabel>
+                <ToggleGroup
+                  type="single"
+                  variant="outline"
+                  value={onlyLocked ? "locked" : "all"}
+                  onValueChange={(v) => v && setPrefs({ cameraTaggedOnly: v === "locked" })}
+                  className="w-full"
+                  aria-labelledby="ingest-which-label"
+                >
+                  <ToggleGroupItem value="all" className={cn("flex-1", CHOICE)}>
+                    All{info ? ` (${info.photos.toLocaleString()})` : ""}
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="locked" className={cn("flex-1", CHOICE)}>
+                    <Lock /> Tagged on camera only{info ? ` (${info.locked.toLocaleString()})` : ""}
+                  </ToggleGroupItem>
+                </ToggleGroup>
+                <FieldDescription className={cn(noneTagged && "text-destructive")}>
+                  {noneTagged
+                    ? "No photos on this card are tagged on the camera."
+                    : onlyLocked
+                      ? "Only the photos you protected (locked) on the camera. Remembered for every card; they arrive tagged."
+                      : "Photos protected (locked) on the camera arrive tagged either way."}
+                </FieldDescription>
+              </Field>
 
               <Field>
                 <FieldLabel>To</FieldLabel>
@@ -484,8 +496,8 @@ export function IngestDialog() {
               <Button type="button" variant="outline" onClick={close}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={!source || !prefs.destination || !!tooBig || needsAccess}>
-                Ingest{info ? (onlyLocked ? ` ${plural(info.locked, "locked photo")}` : ` ${plural(info.photos, "photo")}`) : ""}
+              <Button type="submit" disabled={!source || !prefs.destination || !!tooBig || needsAccess || noneTagged}>
+                Ingest{info ? (onlyLocked ? ` ${plural(info.locked, "tagged photo")}` : ` ${plural(info.photos, "photo")}`) : ""}
               </Button>
             </DialogFooter>
           </form>

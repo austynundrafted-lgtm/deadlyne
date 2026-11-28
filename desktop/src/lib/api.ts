@@ -161,6 +161,9 @@ export interface XmpInspection {
 export const readMetadata = (p: Photo) => invoke<XmpInspection>("read_metadata", { target: xmpTarget(p) })
 export const removeMetadata = (p: Photo, names: string[]) => invoke<XmpInspection>("remove_metadata", { target: xmpTarget(p), names })
 
+/** Hands files to Lightroom Classic or Lightroom (Mac). Resolves to the app's name. */
+export const openInLightroom = (paths: string[]) => invoke<string>("open_in_lightroom", { paths })
+
 /** The system's dictation in the focused field (macOS). False where there's none to start. */
 export const startDictation = () => invoke<boolean>("start_dictation")
 
