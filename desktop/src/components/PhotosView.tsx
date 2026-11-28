@@ -37,6 +37,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 const GAP = 8
 const PAD = 12
 const FOOTER = 30
+/** How long a tile must stay on screen before it asks for its image. Flying through a big shoot
+ *  mounts and drops thousands of tiles; without this pause each one queued disk reads that a
+ *  card reader or hard drive then spent on photos already scrolled past. */
+const SETTLE_MS = 90
+/** Thumbnails this window has already shown come back at once, with no settle pause. */
+const shownThumbs = new Set<string>()
 
 export function PhotosView() {
   const { folder, loading, librarySection } = useStore(
@@ -346,6 +352,13 @@ const PhotoCard = memo(function PhotoCard({ photo: p, width, selected, focused, 
   // The camera's little preview shows at once; the real thumbnail covers it when it's ready.
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null)
   const [failedTiny, setFailedTiny] = useState<string | null>(null)
+  const [settled, setSettled] = useState(() => shownThumbs.has(src))
+  useEffect(() => {
+    if (settled) return
+    const timer = setTimeout(() => setSettled(true), SETTLE_MS)
+    return () => clearTimeout(timer)
+  }, [settled])
+  const wants = settled || shownThumbs.has(src)
   return (
     <div
       {...rest}
@@ -378,7 +391,7 @@ const PhotoCard = memo(function PhotoCard({ photo: p, width, selected, focused, 
       }}
     >
       <div className="relative min-h-0 flex-1 bg-photo-canvas">
-        {loadedSrc !== src && failedTiny !== tiny && failedSrc !== src && (
+        {wants && loadedSrc !== src && failedTiny !== tiny && failedSrc !== src && (
           <img
             key={tiny}
             src={tiny}
@@ -389,7 +402,7 @@ const PhotoCard = memo(function PhotoCard({ photo: p, width, selected, focused, 
             onError={() => setFailedTiny(tiny)}
           />
         )}
-        {failedSrc !== src && (
+        {wants && failedSrc !== src && (
           <img
             key={src}
             src={src}
@@ -398,7 +411,10 @@ const PhotoCard = memo(function PhotoCard({ photo: p, width, selected, focused, 
             decoding="async"
             fetchPriority={focused ? "high" : undefined}
             className="relative size-full object-contain"
-            onLoad={() => setLoadedSrc(src)}
+            onLoad={() => {
+              shownThumbs.add(src)
+              setLoadedSrc(src)
+            }}
             onError={() => setFailedSrc(src)}
           />
         )}

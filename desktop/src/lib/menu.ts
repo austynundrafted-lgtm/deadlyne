@@ -6,6 +6,7 @@ import { listen } from "@tauri-apps/api/event"
 import { commands } from "@/lib/commands"
 import { folderTitle } from "@/lib/library"
 import { onRecentShoots, recentShoots, type RecentShoot } from "@/lib/recents"
+import { SORT_KEYS } from "@/lib/sort"
 import { isSidebarRail } from "@/components/Sidebar"
 import { useStore } from "@/store"
 
@@ -24,7 +25,13 @@ interface MenuState {
   tagFilter: string
   fileScope: string
   sidebar: boolean
+  sortKey: string
+  sortReverse: boolean
+  sortDirections: [string, string]
 }
+
+/** "Newest first" → "Newest First", as macOS menus are titled. */
+const menuTitle = (s: string) => s.replace(/\b(\w)(\w*)/g, (_, a: string, b: string) => (["to"].includes(a + b) ? a + b : a.toUpperCase() + b))
 
 function menuState(): MenuState {
   const s = useStore.getState()
@@ -43,6 +50,9 @@ function menuState(): MenuState {
     tagFilter: s.tagFilter,
     fileScope: s.fileScope,
     sidebar: !isSidebarRail(),
+    sortKey: s.sort.key,
+    sortReverse: s.sort.reverse,
+    sortDirections: SORT_KEYS.find((k) => k.value === s.sort.key)!.directions.map(menuTitle) as [string, string],
   }
 }
 
@@ -70,6 +80,10 @@ export async function initMenu() {
       return
     }
     commands[payload.id]?.()
+    // A checkable item flips its own mark when clicked, even when picking what was already
+    // chosen leaves the state unchanged: always send the state back so the marks stay right.
+    last = ""
+    push()
   })
   useStore.subscribe(push)
   window.addEventListener("deadlyne-sidebar", push)

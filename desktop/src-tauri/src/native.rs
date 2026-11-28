@@ -175,6 +175,11 @@ pub struct MenuState {
     pub file_scope: String,
     /// The library sidebar is expanded (not the rail).
     pub sidebar: bool,
+    /// The contact sheet's order (`SortKey` in lib/sort.ts), whether it is reversed, and the
+    /// two direction names for that key ("Oldest First", "Newest First"…).
+    pub sort_key: String,
+    pub sort_reverse: bool,
+    pub sort_directions: [String; 2],
 }
 
 #[derive(Deserialize)]
@@ -417,6 +422,21 @@ mod menu {
                 &b.check("scope:jpeg", "JPG Only", Some("Alt+CmdOrCtrl+6"))?,
             ],
         )?;
+        let sort = Submenu::with_items(
+            app,
+            "Sort By",
+            true,
+            &[
+                &b.check("sort:captured", "Capture Time", None)?,
+                &b.check("sort:name", "File Name", None)?,
+                &b.check("sort:rating", "Rating", None)?,
+                &b.check("sort:label", "Color Label", None)?,
+                &b.check("sort:tagged", "Tagged", None)?,
+                &b.sep()?,
+                &b.check("sort:forward", "Oldest First", None)?,
+                &b.check("sort:reverse", "Newest First", None)?,
+            ],
+        )?;
         let view = Submenu::with_items(
             app,
             "View",
@@ -434,6 +454,8 @@ mod menu {
                 &b.check("filter:all", "Show All Photos", Some("Alt+CmdOrCtrl+1"))?,
                 &b.check("filter:tagged", "Show Tagged", Some("Alt+CmdOrCtrl+2"))?,
                 &b.check("filter:untagged", "Show Untagged", Some("Alt+CmdOrCtrl+3"))?,
+                &b.sep()?,
+                &sort,
                 &b.sep()?,
                 &b.item("thumbs-bigger", "Larger Thumbnails", Some("CmdOrCtrl+="))?,
                 &b.item("thumbs-smaller", "Smaller Thumbnails", Some("CmdOrCtrl+-"))?,
@@ -519,7 +541,8 @@ mod menu {
             }
             for id in [
                 "deselect", "filter:all", "filter:tagged", "filter:untagged", "scope:both", "scope:raw", "scope:jpeg", "thumbs-bigger",
-                "thumbs-smaller", "continue", "unviewed", "auto-advance",
+                "thumbs-smaller", "continue", "unviewed", "auto-advance", "sort:captured", "sort:name", "sort:rating", "sort:label",
+                "sort:tagged", "sort:forward", "sort:reverse",
             ] {
                 on(id, s.photos);
             }
@@ -532,6 +555,16 @@ mod menu {
             }
             for f in ["both", "raw", "jpeg"] {
                 checked(&format!("scope:{f}"), s.file_scope == f);
+            }
+            for k in ["captured", "name", "rating", "label", "tagged"] {
+                checked(&format!("sort:{k}"), s.sort_key == k);
+            }
+            checked("sort:forward", !s.sort_reverse);
+            checked("sort:reverse", s.sort_reverse);
+            for (id, name) in [("sort:forward", &s.sort_directions[0]), ("sort:reverse", &s.sort_directions[1])] {
+                if let Some(h) = self.items.get(id) {
+                    h.text(name);
+                }
             }
             checked("caption-panel", s.caption_panel);
             checked("auto-advance", s.auto_advance);

@@ -11,6 +11,7 @@
     "build:store:check": "node scripts/build-mac-store.mjs --check",
     "prebuild:ipad:sim": "npm run ipad:prepare",
     "build:ipad:sim": "node scripts/build-ipad-simulator.mjs",
+    "build:ipad:store": "node scripts/build-ipad-store.mjs",
     "preview": "vite preview",
     "tauri": "tauri",
     "release": "node scripts/release.mjs",

@@ -229,6 +229,9 @@ export function photoFileName(p: PhotoEntry, scope: FileScope): string {
 export interface Card {
   path: string
   name: string
+  /** The app may read it. The sandboxed Mac App Store build sees a newly inserted card before
+   *  the photographer has allowed access to it. */
+  granted: boolean
 }
 export interface SourceInfo {
   camera: string
