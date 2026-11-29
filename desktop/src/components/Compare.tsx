@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Check, ChevronLeft, ChevronRight, Columns2, Star, X, ZoomIn } from "lucide-react"
 import { useShallow } from "zustand/react/shallow"
 import { photoFileName, previewOrientation, previewUrl, primaryFile, thumbUrl, type Photo } from "@/lib/api"
-import { orientationTransform } from "@/lib/format"
+import { isIPad, orientationTransform } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { useStore, useVisiblePhotos } from "@/store"
 import { Button } from "@/components/ui/button"
@@ -25,14 +25,14 @@ export function Compare() {
       <div className="flex min-h-0 flex-1 gap-px bg-border">
         {[left, right].map((photo, i) => <ComparePane key={i} photo={photo} active={photo.id === focus} />)}
       </div>
-      <div className="flex h-10 shrink-0 items-center gap-2 border-t surface-bar px-3 text-xs">
+      <div className={cn("flex shrink-0 items-center gap-2 border-t surface-bar px-3 text-xs", isIPad ? "h-12" : "h-10")}>
         <Columns2 className="size-4 text-muted-foreground" />
-        <span className="hidden text-muted-foreground sm:inline">Select a photo to tag or rate · arrows change it · Esc returns to grid</span>
+        {!isIPad && <span className="hidden text-muted-foreground sm:inline">Select a photo to tag or rate · arrows change it · Esc returns to grid</span>}
         <span className="flex-1" />
-        <Button variant="ghost" size="xs" aria-pressed={!!zoom} onClick={() => setZoom(zoom ? null : { x: 0.5, y: 0.5 })}>
+        <Button variant="ghost" size={isIPad ? "lg" : "xs"} aria-pressed={!!zoom} onClick={() => setZoom(zoom ? null : { x: 0.5, y: 0.5 })}>
           <ZoomIn data-icon="inline-start" /> {zoom ? "100%" : "Fit"}
         </Button>
-        <Button variant="ghost" size="icon-sm" aria-label="Back to the grid" onClick={() => setLoupe(false)}><X /></Button>
+        <Button variant="ghost" size={isIPad ? "icon-lg" : "icon-sm"} aria-label="Back to the grid" onClick={() => setLoupe(false)}><X /></Button>
       </div>
     </div>
   )
@@ -83,13 +83,14 @@ function ComparePane({ photo, active }: { photo: Photo; active: boolean }) {
   const move = (delta: number) => { select(); useStore.getState().move(delta) }
   return (
     <section className={cn("flex min-w-0 flex-1 flex-col bg-background", active && "ring-2 ring-inset ring-(--workspace-photos)")} aria-label={`${active ? "Active: " : ""}${photoFileName(photo, scope)}`}>
-      <div className="flex h-10 shrink-0 items-center gap-1 border-b px-2">
+      <div className={cn("flex shrink-0 items-center gap-1 border-b px-2", isIPad ? "h-11" : "h-10")}>
         <button type="button" className="min-w-0 flex-1 truncate rounded-sm px-1 text-left text-xs font-medium" onClick={select} aria-pressed={active} title={photoFileName(photo, scope)}>{photoFileName(photo, scope)}</button>
-        <Button variant="ghost" size="icon-xs" aria-label={photo.tagged ? "Untag photo" : "Tag photo"} aria-pressed={photo.tagged} onClick={() => { select(); useStore.getState().cull(() => ({ tagged: !photo.tagged })) }}><Check className={cn(photo.tagged && "text-(--workspace-photos)")} /></Button>
-        <span className="flex items-center">{[1, 2, 3, 4, 5].map((n) => <Button key={n} variant="ghost" size="icon-xs" aria-label={`${n} star${n === 1 ? "" : "s"}`} aria-pressed={photo.rating >= n} onClick={() => { select(); useStore.getState().cull(() => ({ rating: photo.rating === n ? 0 : n })) }}><Star className={cn(photo.rating >= n && "fill-current text-(--workspace-photos)")} /></Button>)}</span>
-        <Button variant="ghost" size="icon-xs" aria-label={`Previous photo in ${active ? "active" : "other"} pane`} onClick={() => move(-1)}><ChevronLeft /></Button>
-        <Button variant="ghost" size="icon-xs" aria-label={`Next photo in ${active ? "active" : "other"} pane`} onClick={() => move(1)}><ChevronRight /></Button>
+        <Button variant="ghost" size={isIPad ? "icon-lg" : "icon-xs"} aria-label={photo.tagged ? "Untag photo" : "Tag photo"} aria-pressed={photo.tagged} onClick={() => { select(); useStore.getState().cull(() => ({ tagged: !photo.tagged })) }}><Check className={cn(photo.tagged && "text-(--workspace-photos)")} /></Button>
+        {!isIPad && <RatingButtons photo={photo} select={select} />}
+        <Button variant="ghost" size={isIPad ? "icon-lg" : "icon-xs"} aria-label={`Previous photo in ${active ? "active" : "other"} pane`} onClick={() => move(-1)}><ChevronLeft /></Button>
+        <Button variant="ghost" size={isIPad ? "icon-lg" : "icon-xs"} aria-label={`Next photo in ${active ? "active" : "other"} pane`} onClick={() => move(1)}><ChevronRight /></Button>
       </div>
+      {isIPad && <RatingButtons photo={photo} select={select} />}
       <div ref={boxRef} className={cn("relative flex min-h-0 flex-1 touch-none items-center justify-center overflow-hidden p-3", zoom ? "cursor-grab active:cursor-grabbing" : "cursor-pointer")}
         onPointerDown={(e) => { select(); if (zoom && full && e.button === 0) { drag.current = { x: e.clientX, y: e.clientY, cx: zoom.x, cy: zoom.y, w: renderedW, h: renderedH }; e.currentTarget.setPointerCapture(e.pointerId) } }}
         onPointerMove={(e) => { const d = drag.current; if (d) setZoom({ x: Math.max(0, Math.min(1, d.cx - (e.clientX - d.x) / d.w)), y: Math.max(0, Math.min(1, d.cy - (e.clientY - d.y) / d.h)) }) }}
@@ -101,4 +102,11 @@ function ComparePane({ photo, active }: { photo: Photo; active: boolean }) {
       </div>
     </section>
   )
+}
+
+/** On iPad the stars get their own row so they stay reachable in narrow split views. */
+function RatingButtons({ photo, select }: { photo: Photo; select: () => void }) {
+  return <span className={cn("flex items-center", isIPad && "h-10 shrink-0 border-b px-1")}>
+    {[1, 2, 3, 4, 5].map((n) => <Button key={n} variant="ghost" size={isIPad ? "icon-lg" : "icon-xs"} className={isIPad ? "min-w-0 flex-1" : undefined} aria-label={`${n} star${n === 1 ? "" : "s"}`} aria-pressed={photo.rating >= n} onClick={() => { select(); useStore.getState().cull(() => ({ rating: photo.rating === n ? 0 : n })) }}><Star className={cn(photo.rating >= n && "fill-current text-(--workspace-photos)")} /></Button>)}
+  </span>
 }

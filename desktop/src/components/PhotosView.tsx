@@ -57,7 +57,7 @@ export function PhotosView() {
   return (
     <div className="flex h-full">
       <Sidebar />
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <ShootTabs />
       {librarySection || !folder ? (
         loading ? (
@@ -83,7 +83,7 @@ function FolderPane() {
     useShallow((s) => ({ folder: s.folder, loupe: s.loupe, comparison: s.comparison, captionPanel: s.captionPanel, folderTab: s.folderTab, selectedDoc: s.selectedDoc })),
   )
   return (
-    <div className="flex min-w-0 flex-1 flex-col">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <FolderBar />
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
@@ -109,16 +109,16 @@ function FolderPane() {
 function ShootTabs() {
   const { tabs, active, opening, busy, section } = useStore(useShallow((s) => ({ tabs: s.shootTabs, active: s.activeShoot, opening: s.openingShoot, busy: s.busy, section: s.librarySection })))
   if (!tabs.length) return null
-  return <div className="flex h-10 shrink-0 items-end gap-1 overflow-x-auto border-b surface-bar px-2" role="tablist" aria-label="Open shoots">
+  return <div className={cn("flex shrink-0 items-end gap-1 overflow-x-auto border-b surface-bar px-2", isIPad ? "h-12" : "h-10")} role="tablist" aria-label="Open shoots">
     {tabs.map((tab) => {
       const title = shootName(baseName(tab.path)).title
       const chosen = tab.path === active && !section
-      return <div key={tab.path} className={cn("flex h-9 max-w-56 min-w-0 shrink-0 items-center rounded-t-md border border-b-0", chosen ? "bg-background text-foreground" : "border-transparent text-muted-foreground hover:bg-accent/50")}>
+      return <div key={tab.path} className={cn("flex max-w-56 min-w-0 shrink-0 items-center rounded-t-md border border-b-0", isIPad ? "h-11" : "h-9", chosen ? "bg-background text-foreground" : "border-transparent text-muted-foreground hover:bg-accent/50")}>
         <button type="button" role="tab" aria-selected={chosen} title={tab.path} disabled={opening || !!busy} onClick={() => useStore.getState().switchShoot(tab.path)} className="min-w-0 truncate px-3 text-xs font-medium">{title}</button>
-        <Button variant="ghost" size="icon-xs" disabled={opening || !!busy} aria-label={`Close ${title} tab`} onClick={() => useStore.getState().closeShoot(tab.path)}><X /></Button>
+        <Button variant="ghost" size={isIPad ? "icon-lg" : "icon-xs"} disabled={opening || !!busy} aria-label={`Close ${title} tab`} onClick={() => useStore.getState().closeShoot(tab.path)}><X /></Button>
       </div>
     })}
-    <Button variant="ghost" size="icon-sm" className="mb-0.5 shrink-0" disabled={opening || !!busy} aria-label="Open another shoot" onClick={openFolderDialog}><Plus /></Button>
+    <Button variant="ghost" size={isIPad ? "icon-lg" : "icon-sm"} className="mb-0.5 shrink-0" disabled={opening || !!busy} aria-label="Open another shoot" onClick={openFolderDialog}><Plus /></Button>
   </div>
 }
 
@@ -463,7 +463,7 @@ const PhotoCard = memo(function PhotoCard({ photo: p, width, selected, focused, 
             onError={() => setFailedSrc(src)}
           />
         )}
-        <Button variant="secondary" size="icon-xs" aria-label={`Drag ${name} to change custom order`} title="Drag to change the custom order" className="absolute top-2 right-2 z-10 touch-none cursor-grab opacity-0 group-hover/card:opacity-100 focus:opacity-100 pointer-coarse:opacity-100 active:cursor-grabbing" onPointerDown={(e) => { e.stopPropagation(); if (folder) dragSource(() => ({ kind: "photo", id: p.id, folder, label: name }), true)(e) }}><GripVertical /></Button>
+        <Button variant="secondary" size={isIPad ? "icon-lg" : "icon-xs"} aria-label={`Drag ${name} to change custom order`} title="Drag to change the custom order" className={cn("absolute top-2 right-2 z-10 touch-none cursor-grab opacity-0 group-hover/card:opacity-100 focus:opacity-100 pointer-coarse:opacity-100 active:cursor-grabbing", isIPad && "opacity-100")} onPointerDown={(e) => { e.stopPropagation(); if (folder) dragSource(() => ({ kind: "photo", id: p.id, folder, label: name }), true)(e) }}><GripVertical /></Button>
         {resume && <ResumeMarker />}
         {/* Tagged: a white check on the photo. Untagged: an empty ring while pointing at it. */}
         <Button
