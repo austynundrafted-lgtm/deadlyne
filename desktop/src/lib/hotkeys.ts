@@ -76,6 +76,7 @@ export function useHotkeys() {
       if (cmd || e.altKey) return
 
       // Culling
+      if (key === "c" && !e.shiftKey) return run(e, () => s.comparison ? s.setLoupe(false) : s.startComparison())
       if (key === "t") return run(e, commands.tag)
       if (/^[0-5]$/.test(e.key)) return run(e, commands[`rate:${e.key}`])
       if (LABEL_KEYS[e.key]) return run(e, commands[LABEL_KEYS[e.key]])

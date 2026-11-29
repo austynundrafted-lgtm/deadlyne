@@ -126,9 +126,18 @@ export function loadDetails(photos: PhotoEntry[]) {
   })
 }
 
+// Caption writes are serialized so export never reads a sidecar or JPEG while an earlier edit
+// is still being saved. Failed writes stay associated with their photos until a successful retry.
+let captionWrites: Promise<void> = Promise.resolve()
+const captionWriteFailures = new Map<string, Set<CaptionField>>()
+export async function awaitCaptionWrites(photos: Photo[]): Promise<Set<string>> {
+  await captionWrites
+  return new Set(photos.filter((p) => captionWriteFailures.has(p.id)).map((p) => p.id))
+}
+
 /** Writes caption `fields` for each photo (sidecar and/or inside the JPG). Resolves to failures. */
 export function saveCaptions(photos: Photo[], fields: CaptionField[], jpegMode: JpegMode) {
-  return invoke<string[]>("save_captions", {
+  const write = captionWrites.then(() => invoke<string[]>("save_captions", {
     items: photos.map((p) => ({
       sidecar: p.sidecar,
       ext: p.id.split(".").pop()?.toUpperCase() ?? "",
@@ -138,7 +147,21 @@ export function saveCaptions(photos: Photo[], fields: CaptionField[], jpegMode: 
     })),
     fields,
     jpegMode,
+  }))
+  const tracked = write.then((failures) => {
+    for (const p of photos) {
+      const pending = new Set(captionWriteFailures.get(p.id) ?? [])
+      for (const field of fields) failures.length ? pending.add(field) : pending.delete(field)
+      if (pending.size) captionWriteFailures.set(p.id, pending)
+      else captionWriteFailures.delete(p.id)
+    }
+    return failures
+  }, (error) => {
+    for (const p of photos) captionWriteFailures.set(p.id, new Set([...(captionWriteFailures.get(p.id) ?? []), ...fields]))
+    throw error
   })
+  captionWrites = tracked.then(() => {}, () => {})
+  return tracked
 }
 
 /** Where a photo's XMP lives: a RAW's sidecar, or inside a JPG on its own. */

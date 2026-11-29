@@ -196,7 +196,13 @@ fn iim_captions(sets: &[Dataset]) -> Captions {
 pub fn embed(path: &Path, captions: &Captions, fields: &[Field], mode: JpegMode, date_created: Option<(String, String)>) -> Result<(), String> {
     let _access = crate::data::access(path).map_err(|e| e.to_string())?;
     let old = std::fs::read(path).map_err(|e| e.to_string())?;
-    let (segs, scan) = layout(&old)?;
+    let out = embed_bytes(&old, captions, fields, mode, date_created)?;
+    xmp::write_atomic(path, &out).map_err(|e| e.to_string())
+}
+
+/// Prepare a JPEG with updated captions without publishing a partial file.
+pub fn embed_bytes(old: &[u8], captions: &Captions, fields: &[Field], mode: JpegMode, date_created: Option<(String, String)>) -> Result<Vec<u8>, String> {
+    let (segs, scan) = layout(old)?;
 
     // XMP
     let existing = segs.iter().find(|s| is_xmp(&old, s));
@@ -285,7 +291,7 @@ pub fn embed(path: &Path, captions: &Captions, fields: &[Field], mode: JpegMode,
     if check_scan != new_scan || dimensions(&out, &new_segs) != dimensions(&old, &segs) || out[new_scan..] != old[scan..] {
         return Err("the rewritten file didn’t verify, so the original was kept".into());
     }
-    xmp::write_atomic(path, &out).map_err(|e| e.to_string())
+    Ok(out)
 }
 
 /// Rewrites existing ASCII tags in IFD0 of an EXIF APP1 segment (`FF E1 len "Exif\0\0" TIFF…`).

@@ -125,6 +125,7 @@ export const commands: Record<string, () => void> = {
   "scope:both": onSheet((s) => s.setFilter({ fileScope: "both" })),
   "scope:raw": onSheet((s) => s.setFilter({ fileScope: "raw" })),
   "scope:jpeg": onSheet((s) => s.setFilter({ fileScope: "jpeg" })),
+  "sort:manual": onSheet((s) => s.setSort({ key: "manual", reverse: false })),
   "sort:captured": onSheet((s) => s.setSort({ key: "captured", reverse: false })),
   "sort:name": onSheet((s) => s.setSort({ key: "name", reverse: false })),
   "sort:rating": onSheet((s) => s.setSort({ key: "rating", reverse: false })),

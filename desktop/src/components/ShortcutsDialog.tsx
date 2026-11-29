@@ -20,6 +20,7 @@ const GROUPS: { title: string; keys: [string[], string][] }[] = [
     title: "Looking",
     keys: [
       [["Space"], "Loupe"],
+      [["C"], "Compare two photos"],
       [["Z"], "Zoom to 100%"],
       [["←", "→", "↑", "↓"], "Move (hold ⇧ to extend)"],
       [["Esc"], "Back to the grid"],

@@ -234,12 +234,14 @@ export function initViewing() {
   // Opening a photo in the loupe counts right away; a first look also moves the review position.
   useStore.subscribe((s, prev) => {
     if (!s.loupe || !s.folder || s.folder !== useViewing.getState().folder) return
-    if (s.focus === prev.focus && s.loupe === prev.loupe) return
-    const photo = s.focus ? s.photos.find((p) => p.id === s.focus) : undefined
-    if (!photo) return
+    if (s.focus === prev.focus && s.loupe === prev.loupe && s.comparison === prev.comparison) return
+    const ids = s.comparison ?? (s.focus ? [s.focus] : [])
+    const photos = ids.map((id) => s.photos.find((p) => p.id === id)).filter((p) => p !== undefined)
+    if (!photos.length) return
     const v = useViewing.getState()
-    const key = photoKey(photo)
-    v.mark([key], v.viewed.has(key) ? null : key)
+    const active = photos.find((p) => p.id === s.focus)
+    const key = active ? photoKey(active) : null
+    v.mark(photos.map(photoKey), key && !v.viewed.has(key) ? key : null)
   })
   window.addEventListener("blur", () => void flushViewing())
   window.addEventListener("beforeunload", () => void flushViewing())

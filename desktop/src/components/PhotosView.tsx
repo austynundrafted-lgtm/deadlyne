@@ -3,14 +3,17 @@
 // keyboard-first (see lib/hotkeys.ts); the mouse and right-click menus can do everything too.
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
-import { Check, Eye, Lock, MessageSquareText, Play, RotateCcw, RotateCw, Star, X } from "lucide-react"
+import { Check, Eye, GripVertical, Lock, MessageSquareText, Play, Plus, RotateCcw, RotateCw, Star, X } from "lucide-react"
 import { useShallow } from "zustand/react/shallow"
 import { FILE_SCOPES, LABELS, photoFileName, primaryFile, thumbsWanted, thumbUrl, tinyThumbUrl, type Photo } from "@/lib/api"
-import { askTrash, copyOrMove, openExport, openTargets, revealTarget, sendToLightroom } from "@/lib/actions"
+import { askTrash, copyOrMove, openExport, openFolderDialog, openTargets, revealTarget, sendToLightroom } from "@/lib/actions"
+import { baseName } from "@/lib/library"
+import { shootName } from "@/lib/shootName"
 import { captureTime, exposureLine, isIPad, isMac, labelColor, mod, openLabel, plural, revealLabel, trashAction } from "@/lib/format"
 import { cn } from "@/lib/utils"
+import { dragSource, useDnd, useDropTarget } from "@/lib/dnd"
 import { photoKey, useViewTracker } from "@/lib/viewing"
-import { THUMB_MAX, THUMB_MIN, useStore, useVisiblePhotos } from "@/store"
+import { THUMB_MAX, THUMB_MIN, useStore, useVisiblePhotos, visiblePhotos } from "@/store"
 import { useUI } from "@/ui"
 import { CaptionPanel } from "@/components/CaptionPanel"
 import { DocumentInspector, DocumentsView, FolderBar, SubfoldersView, useRecheckDocs } from "@/components/FolderView"
@@ -27,6 +30,7 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu"
+import { Compare } from "@/components/Compare"
 import { Loupe } from "@/components/Loupe"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
@@ -53,6 +57,8 @@ export function PhotosView() {
   return (
     <div className="flex h-full">
       <Sidebar />
+      <div className="flex min-w-0 flex-1 flex-col">
+      <ShootTabs />
       {librarySection || !folder ? (
         loading ? (
           <Empty className="h-full flex-1">
@@ -66,25 +72,26 @@ export function PhotosView() {
       ) : (
         <FolderPane />
       )}
+      </div>
     </div>
   )
 }
 
 /** The open folder: its bar, then photos, subfolders or documents, plus the right inspector. */
 function FolderPane() {
-  const { loupe, captionPanel, folderTab, selectedDoc } = useStore(
-    useShallow((s) => ({ loupe: s.loupe, captionPanel: s.captionPanel, folderTab: s.folderTab, selectedDoc: s.selectedDoc })),
+  const { folder, loupe, comparison, captionPanel, folderTab, selectedDoc } = useStore(
+    useShallow((s) => ({ folder: s.folder, loupe: s.loupe, comparison: s.comparison, captionPanel: s.captionPanel, folderTab: s.folderTab, selectedDoc: s.selectedDoc })),
   )
   return (
     <div className="flex min-w-0 flex-1 flex-col">
       <FolderBar />
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
-          {/* The contact sheet stays mounted, so switching tabs keeps its scroll position. */}
+          {/* The contact sheet stays mounted while switching between photos, folders and documents. */}
           <div className="flex min-h-0 flex-1 flex-col" hidden={folderTab !== "photos"}>
             <div className="relative min-h-0 flex-1">
-              <Grid />
-              {loupe && <Loupe />}
+              <Grid key={folder} />
+              {loupe && (comparison ? <Compare /> : <Loupe />)}
             </div>
             <StatusBar />
           </div>
@@ -96,6 +103,23 @@ function FolderPane() {
       </div>
     </div>
   )
+}
+
+/** Every open shoot keeps its own selection, view and filters while another is active. */
+function ShootTabs() {
+  const { tabs, active, opening, busy, section } = useStore(useShallow((s) => ({ tabs: s.shootTabs, active: s.activeShoot, opening: s.openingShoot, busy: s.busy, section: s.librarySection })))
+  if (!tabs.length) return null
+  return <div className="flex h-10 shrink-0 items-end gap-1 overflow-x-auto border-b surface-bar px-2" role="tablist" aria-label="Open shoots">
+    {tabs.map((tab) => {
+      const title = shootName(baseName(tab.path)).title
+      const chosen = tab.path === active && !section
+      return <div key={tab.path} className={cn("flex h-9 max-w-56 min-w-0 shrink-0 items-center rounded-t-md border border-b-0", chosen ? "bg-background text-foreground" : "border-transparent text-muted-foreground hover:bg-accent/50")}>
+        <button type="button" role="tab" aria-selected={chosen} title={tab.path} disabled={opening || !!busy} onClick={() => useStore.getState().switchShoot(tab.path)} className="min-w-0 truncate px-3 text-xs font-medium">{title}</button>
+        <Button variant="ghost" size="icon-xs" disabled={opening || !!busy} aria-label={`Close ${title} tab`} onClick={() => useStore.getState().closeShoot(tab.path)}><X /></Button>
+      </div>
+    })}
+    <Button variant="ghost" size="icon-sm" className="mb-0.5 shrink-0" disabled={opening || !!busy} aria-label="Open another shoot" onClick={openFolderDialog}><Plus /></Button>
+  </div>
 }
 
 function Grid() {
@@ -276,6 +300,8 @@ function PhotoMenu({ photo, selected, children }: { photo: Photo; selected: bool
         <ContextMenuItem onSelect={() => s().focusCaption()}>
           Edit caption <ContextMenuShortcut>{mod}↩</ContextMenuShortcut>
         </ContextMenuItem>
+        <ContextMenuItem onSelect={() => { const list = visiblePhotos(s()); const i = list.findIndex((p) => p.id === photo.id); if (i > 0) s().reorderPhoto(photo.id, list[i - 1].id) }}>Move earlier in custom order</ContextMenuItem>
+        <ContextMenuItem onSelect={() => { const list = visiblePhotos(s()); const i = list.findIndex((p) => p.id === photo.id); if (i >= 0 && i < list.length - 1) s().reorderPhoto(photo.id, list[i + 1].id, true) }}>Move later in custom order</ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuItem onSelect={() => s().cull((t) => ({ tagged: !t.every((p) => p.tagged) }))}>
           {photo.tagged ? "Untag" : "Tag"} <ContextMenuShortcut>T</ContextMenuShortcut>
@@ -349,6 +375,17 @@ function PhotoMenu({ photo, selected, children }: { photo: Photo; selected: bool
 
 const PhotoCard = memo(function PhotoCard({ photo: p, width, selected, focused, resume, onPointerDown, onOpen, onToggleTag, onRate, ref, className, style, ...rest }: CardProps) {
   const scope = useStore((s) => s.fileScope)
+  const folder = useStore((s) => s.folder)
+  const cardRef = useRef<HTMLDivElement | null>(null)
+  const dropId = `photo:${p.id}`
+  const drop = useDropTarget(dropId, {
+    accepts: (item) => item.kind === "photo" && item.folder === folder && item.id !== p.id,
+    drop: (item) => {
+      if (item.kind !== "photo") return
+      const rect = cardRef.current?.getBoundingClientRect()
+      useStore.getState().reorderPhoto(item.id, p.id, !!rect && useDnd.getState().x > rect.left + rect.width / 2)
+    },
+  })
   const file = primaryFile(p, scope)
   const src = thumbUrl(file, p.rotated, p.adjust)
   const tiny = tinyThumbUrl(file, p.rotated, p.adjust)
@@ -368,13 +405,15 @@ const PhotoCard = memo(function PhotoCard({ photo: p, width, selected, focused, 
   return (
     <div
       {...rest}
-      ref={ref}
+      ref={(el) => { cardRef.current = el; if (typeof ref === "function") ref(el); else if (ref) ref.current = el }}
+      data-drop-id={dropId}
       data-view-key={photoKey(p)}
       className={cn(
         "group/card relative flex shrink-0 flex-col overflow-hidden rounded-md bg-card shadow-edge",
         // Amber means selected and nothing else: tag and stars stay neutral, so the three read apart.
         selected ? "bg-accent ring-2 ring-(--workspace-photos) ring-offset-2 ring-offset-background" : "hover:shadow-edge-hover",
         focused && selected && "ring-3",
+        drop === "over" && "ring-2 ring-primary ring-offset-2 ring-offset-background",
         className,
       )}
       style={{ ...style, width }}
@@ -424,6 +463,7 @@ const PhotoCard = memo(function PhotoCard({ photo: p, width, selected, focused, 
             onError={() => setFailedSrc(src)}
           />
         )}
+        <Button variant="secondary" size="icon-xs" aria-label={`Drag ${name} to change custom order`} title="Drag to change the custom order" className="absolute top-2 right-2 z-10 touch-none cursor-grab opacity-0 group-hover/card:opacity-100 focus:opacity-100 pointer-coarse:opacity-100 active:cursor-grabbing" onPointerDown={(e) => { e.stopPropagation(); if (folder) dragSource(() => ({ kind: "photo", id: p.id, folder, label: name }), true)(e) }}><GripVertical /></Button>
         {resume && <ResumeMarker />}
         {/* Tagged: a white check on the photo. Untagged: an empty ring while pointing at it. */}
         <Button

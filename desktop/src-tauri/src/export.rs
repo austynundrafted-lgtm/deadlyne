@@ -27,6 +27,9 @@ pub struct Item {
     /// The photo's tonal adjustments, drawn into exported JPGs.
     #[serde(default)]
     pub adjust: Option<crate::develop::Adjust>,
+    /// Validated captions are embedded in the exported JPEG copy, never the original.
+    #[serde(default)]
+    pub captions: Option<crate::iptc::Captions>,
 }
 
 #[derive(Deserialize)]
@@ -71,7 +74,7 @@ pub fn export_cancel() {
 }
 
 #[tauri::command]
-pub async fn export_photos(app: AppHandle, items: Vec<Item>, options: Options) -> Result<Summary, String> {
+pub async fn export_photos(app: AppHandle, items: Vec<Item>, options: Options, notify_user: bool) -> Result<Summary, String> {
     CANCEL.store(false, Ordering::Relaxed);
     let progress = app.clone();
     let summary = jobs::blocking(move || {
@@ -82,7 +85,7 @@ pub async fn export_photos(app: AppHandle, items: Vec<Item>, options: Options) -
     })
     .await;
     match &summary {
-        Ok(s) if !s.cancelled => {
+        Ok(s) if !s.cancelled && notify_user => {
             let folder = std::path::Path::new(&s.folder).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             let mut note = format!("{} to {folder}", crate::native::count(s.files, "photo"));
             if !s.errors.is_empty() {
@@ -120,15 +123,16 @@ pub fn run(items: &[Item], o: &Options, emit: impl Fn(Progress) + Sync) -> Resul
     items.par_iter().flat_map_iter(|item| {
         let targets = claim(&folder, &item.files, &claimed);
         let adjust = item.adjust.filter(|a| !a.is_identity());
+        let captions = item.captions.as_ref();
         item.files.iter().enumerate().map(move |(i, f)| {
-            (f, adjust, targets.as_ref().map(|paths| paths[i].clone()).map_err(Clone::clone))
+            (f, adjust, captions, targets.as_ref().map(|paths| paths[i].clone()).map_err(Clone::clone))
         })
-    }).for_each(|(f, adjust, target)| {
+    }).for_each(|(f, adjust, captions, target)| {
         if CANCEL.load(Ordering::Relaxed) {
             return;
         }
         let src = Path::new(&f.src);
-        let result = target.and_then(|(path, renamed)| export_one(src, &path, renamed, o.long_edge, quality, adjust));
+        let result = target.and_then(|(path, renamed)| export_one(src, &path, renamed, o.long_edge, quality, adjust, captions));
         let n = done.fetch_add(1, Ordering::Relaxed) + 1;
         let mut s = summary.lock().unwrap_or_else(|e| e.into_inner());
         match result {
@@ -168,7 +172,7 @@ fn is_jpeg(p: &Path) -> bool {
     p.extension().is_some_and(|e| e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg"))
 }
 
-fn export_one(src: &Path, target: &Path, renamed: Option<String>, long_edge: Option<u32>, quality: u8, adjust: Option<crate::develop::Adjust>) -> Result<Option<Done>, String> {
+fn export_one(src: &Path, target: &Path, renamed: Option<String>, long_edge: Option<u32>, quality: u8, adjust: Option<crate::develop::Adjust>, captions: Option<&crate::iptc::Captions>) -> Result<Option<Done>, String> {
     if !src.exists() {
         // Sidecars are listed whether or not they exist; a missing one isn't an error.
         if src.extension().is_some_and(|e| e.eq_ignore_ascii_case("xmp")) {
@@ -188,8 +192,20 @@ fn export_one(src: &Path, target: &Path, renamed: Option<String>, long_edge: Opt
     if target == src {
         return Err("it’s already in this folder".into());
     }
+    // Prepare metadata before creating the destination, so a failed validation rewrite cannot
+    // leave an incomplete or unvalidated JPEG in the delivery folder.
+    let with_captions = if is_jpeg(src) {
+        if let Some(captions) = captions {
+            let original;
+            let bytes = if let Some(bytes) = &resized { bytes.as_slice() } else {
+                original = std::fs::read(src).map_err(|e| e.to_string())?;
+                original.as_slice()
+            };
+            Some(jpeg_meta::embed_bytes(bytes, captions, &crate::iptc::Field::ALL, jpeg_meta::JpegMode::XmpAndIim, None)?)
+        } else { None }
+    } else { None };
     // Both routes refuse a file that appeared in the meantime and clean up failed writes.
-    let written = match &resized {
+    let written = match with_captions.as_ref().or(resized.as_ref()) {
         Some(bytes) => fileops::write_new(target, |out| {
             out.write_all(bytes)?;
             Ok(bytes.len() as u64)
@@ -414,7 +430,7 @@ mod tests {
         // The destination's older RAW must keep its own name and sidecar association.
         std::fs::write(dest.join("Game.CR3"), b"older photo").unwrap();
         let o = Options { destination: dest.to_string_lossy().into(), subfolder: None, long_edge: None, quality: 88 };
-        let s = run(&[Item { files, adjust: None }], &o, |_| {}).unwrap();
+        let s = run(&[Item { files, adjust: None, captions: None }], &o, |_| {}).unwrap();
         assert_eq!(s.files, 3, "{:?}", s.errors);
         assert_eq!(s.renamed.len(), 3);
         assert_eq!(std::fs::read(dest.join("Game.CR3")).unwrap(), b"older photo");
@@ -437,7 +453,7 @@ mod tests {
         let adjust = crate::develop::Adjust { exposure: 1.0, ..Default::default() };
         jpeg_meta::rewrite_xmp(&src, |t| crate::develop::apply(&adjust, t)).unwrap();
         let o = Options { destination: dir.join("Out").to_string_lossy().into(), subfolder: None, long_edge: None, quality: 90 };
-        let items = [Item { files: vec![File { src: src.to_string_lossy().into(), name: "Grey.JPG".into() }], adjust: Some(adjust) }];
+        let items = [Item { files: vec![File { src: src.to_string_lossy().into(), name: "Grey.JPG".into() }], adjust: Some(adjust), captions: None }];
         let s = run(&items, &o, |_| {}).unwrap();
         assert_eq!(s.files, 1, "{:?}", s.errors);
         let out = dir.join("Out/Grey.JPG");
@@ -447,6 +463,40 @@ mod tests {
         // Drawn in, so the copy no longer asks Lightroom to brighten it again.
         assert_eq!(crate::develop::read_jpeg(&out), crate::develop::Adjust::default());
         assert_eq!(crate::develop::read_jpeg(&src), adjust, "the original keeps its settings");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn validated_captions_are_in_the_delivered_copy_only() {
+        let dir = std::env::temp_dir().join(format!("deadlyne-export-valid-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("photo.JPG");
+        let original = sample(160, 100);
+        std::fs::write(&src, &original).unwrap();
+        let captions = crate::iptc::Captions { caption: "The winning play".into(), creator: "Photographer".into(), ..Default::default() };
+        let items = [Item { files: vec![File { src: src.to_string_lossy().into(), name: "photo.JPG".into() }], adjust: None, captions: Some(captions) }];
+        let options = Options { destination: dir.join("Out").to_string_lossy().into(), subfolder: None, long_edge: None, quality: 88 };
+        let result = run(&items, &options, |_| {}).unwrap();
+        assert_eq!(result.files, 1, "{:?}", result.errors);
+        let delivered = jpeg_meta::read_captions(&dir.join("Out/photo.JPG"));
+        assert_eq!(delivered.caption, "The winning play");
+        assert_eq!(delivered.creator, "Photographer");
+        assert_eq!(std::fs::read(&src).unwrap(), original);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn invalid_jpeg_does_not_leave_a_delivered_file() {
+        let dir = std::env::temp_dir().join(format!("deadlyne-export-invalid-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("bad.JPG");
+        std::fs::write(&src, b"not a jpeg").unwrap();
+        let items = [Item { files: vec![File { src: src.to_string_lossy().into(), name: "bad.JPG".into() }], adjust: None, captions: Some(Default::default()) }];
+        let options = Options { destination: dir.join("Out").to_string_lossy().into(), subfolder: None, long_edge: None, quality: 88 };
+        let result = run(&items, &options, |_| {}).unwrap();
+        assert_eq!(result.files, 0);
+        assert_eq!(result.errors.len(), 1);
+        assert!(!dir.join("Out/bad.JPG").exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -486,6 +536,7 @@ mod tests {
                 File { src: dir.join("MCD_0001.xmp").to_string_lossy().into(), name: "Game_0001.xmp".into() },
             ],
             adjust: None,
+            captions: None,
         }];
         let o = Options { destination: dir.to_string_lossy().into(), subfolder: Some("Out".into()), long_edge: Some(300), quality: 85 };
         let s = run(&items, &o, |_| {}).unwrap();
@@ -519,7 +570,7 @@ mod tests {
                 if let Some(j) = &p.jpeg {
                     files.push(File { src: j.clone(), name: format!("{base}.JPG") });
                 }
-                Item { files, adjust: None }
+                Item { files, adjust: None, captions: None }
             })
             .collect();
         let dest = shoot.parent().unwrap().join("Export_Dest");

@@ -241,10 +241,35 @@ pub fn open_in_lightroom(paths: Vec<String>) -> Result<String, String> {
 pub fn start_dictation(app: AppHandle) -> bool {
     #[cfg(target_os = "macos")]
     {
+        use objc2::rc::Retained;
+        use objc2::runtime::Sel;
+        use objc2::Message;
+        use objc2_app_kit::NSMenu;
+        /// The menu item macOS adds to Edit for dictation, wherever it ends up.
+        fn find(menu: &NSMenu, action: Sel) -> Option<(Retained<NSMenu>, isize)> {
+            for i in 0..menu.numberOfItems() {
+                let item = menu.itemAtIndex(i)?;
+                if item.action() == Some(action) {
+                    return Some((menu.retain(), i));
+                }
+                if let Some(found) = item.submenu().and_then(|sub| find(&sub, action)) {
+                    return Some(found);
+                }
+            }
+            None
+        }
         let _ = app.run_on_main_thread(|| {
             let Some(mtm) = objc2::MainThreadMarker::new() else { return };
             let ns_app = objc2_app_kit::NSApplication::sharedApplication(mtm);
-            unsafe { ns_app.sendAction_to_from(objc2::sel!(startDictation:), None, None) };
+            let action = objc2::sel!(startDictation:);
+            // Choosing Edit › Start Dictation… is what reliably reaches the web view's text field;
+            // sending the action down the responder chain directly does nothing there.
+            match ns_app.mainMenu().and_then(|menu| find(&menu, action)) {
+                Some((menu, index)) => menu.performActionForItemAtIndex(index),
+                None => unsafe {
+                    ns_app.sendAction_to_from(action, None, None);
+                },
+            }
         });
         true
     }
@@ -496,6 +521,7 @@ mod menu {
             "Sort By",
             true,
             &[
+                &b.check("sort:manual", "Custom Order", None)?,
                 &b.check("sort:captured", "Capture Time", None)?,
                 &b.check("sort:name", "File Name", None)?,
                 &b.check("sort:rating", "Rating", None)?,
@@ -611,10 +637,12 @@ mod menu {
             for id in [
                 "deselect", "filter:all", "filter:tagged", "filter:untagged", "scope:both", "scope:raw", "scope:jpeg", "thumbs-bigger",
                 "thumbs-smaller", "continue", "unviewed", "auto-advance", "sort:captured", "sort:name", "sort:rating", "sort:label",
-                "sort:tagged", "sort:forward", "sort:reverse",
+                "sort:tagged", "sort:manual",
             ] {
                 on(id, s.photos);
             }
+            on("sort:forward", s.photos && s.sort_key != "manual");
+            on("sort:reverse", s.photos && s.sort_key != "manual");
             on("sidebar", s.workspace == "photos");
             for w in ["home", "photos", "codes"] {
                 checked(&format!("workspace:{w}"), s.workspace == w);
@@ -625,7 +653,7 @@ mod menu {
             for f in ["both", "raw", "jpeg"] {
                 checked(&format!("scope:{f}"), s.file_scope == f);
             }
-            for k in ["captured", "name", "rating", "label", "tagged"] {
+            for k in ["captured", "name", "rating", "label", "tagged", "manual"] {
                 checked(&format!("sort:{k}"), s.sort_key == k);
             }
             checked("sort:forward", !s.sort_reverse);
