@@ -123,6 +123,7 @@ pub struct Details {
     pub meta: exif::Meta,
     pub culling: xmp::Culling,
     pub captions: Captions,
+    pub adjust: crate::develop::Adjust,
 }
 
 #[derive(Deserialize)]
@@ -170,6 +171,12 @@ pub async fn load_details(photos: Vec<DetailsRequest>) -> Vec<Details> {
                         meta.orientation = o;
                     }
                 }
+                // A photo with a RAW keeps develop settings in its sidecar; a JPG on its own, inside.
+                let adjust = match (&sidecar, p.raw.is_some(), p.jpeg.as_deref()) {
+                    (_, false, Some(j)) => crate::develop::read_jpeg(Path::new(j)),
+                    (Some(s), _, _) => s.adjust,
+                    _ => Default::default(),
+                };
                 let (mut culling, sidecar_captions) = match sidecar {
                     Some(s) => {
                         let mut c = s.culling;
@@ -179,7 +186,7 @@ pub async fn load_details(photos: Vec<DetailsRequest>) -> Vec<Details> {
                     None => (xmp::Culling { tagged: locked, ..Default::default() }, None),
                 };
                 culling.locked = locked;
-                Details { meta, culling, captions: captions::load(sidecar_captions, p.raw.is_some(), p.jpeg.as_deref()) }
+                Details { meta, culling, captions: captions::load(sidecar_captions, p.raw.is_some(), p.jpeg.as_deref()), adjust }
             })
             .collect()
     })

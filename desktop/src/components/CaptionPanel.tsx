@@ -2,11 +2,12 @@
 // and save when you leave a field. Codes like =f10= expand as you type; variables like {date}
 // fill in per photo when saved.
 import { useEffect, useMemo, useRef, useState } from "react"
-import { ChevronDown, CircleHelp, Settings2, UserRound, X } from "lucide-react"
+import { ChevronDown, CircleHelp, Mic, Settings2, UserRound, X } from "lucide-react"
 import { useShallow } from "zustand/react/shallow"
-import { FIELD_LABELS, IIM_LIMITS, JPEG_MODES, photoFileName, type CaptionField, type JpegMode } from "@/lib/api"
+import { toast } from "sonner"
+import { FIELD_LABELS, IIM_LIMITS, JPEG_MODES, photoFileName, startDictation, type CaptionField, type JpegMode } from "@/lib/api"
 import { expandLive, useCodes } from "@/lib/codes"
-import { mod, plural } from "@/lib/format"
+import { isMac, mod, plural } from "@/lib/format"
 import { pref, setPref } from "@/lib/settings"
 import { VARIABLES } from "@/lib/variables"
 import { cn } from "@/lib/utils"
@@ -151,6 +152,9 @@ interface InputProps {
   hint?: string
 }
 
+/** Fields worth speaking into: free text, not codes, credits or places. */
+const DICTATED = new Set<CaptionField>(["headline", "caption", "instructions"])
+
 function CaptionInput({ field, targets, disabled, multiline, rows = 5, maxLength, hint }: InputProps) {
   const commitCaption = useStore((s) => s.commitCaption)
   const focusRequest = useStore((s) => s.captionFocusRequest)
@@ -220,14 +224,48 @@ function CaptionInput({ field, targets, disabled, multiline, rows = 5, maxLength
     },
   }
 
+  /** Speak into this field with the Mac's own dictation. Words arrive as typing, so codes expand. */
+  const dictate = async () => {
+    const el = ref.current
+    if (!el) return
+    if (document.activeElement !== el) {
+      el.focus()
+      el.setSelectionRange(el.value.length, el.value.length)
+    }
+    if (!(await startDictation().catch(() => false))) toast("Dictation isn’t available here")
+  }
+
   const bytes = iimLimit ? new TextEncoder().encode(props.value).length : 0
   const tooLong = !!iimLimit && bytes > iimLimit && targets.some((t) => t.jpeg)
 
   return (
     <Field className="gap-1.5">
-      <FieldLabel htmlFor={props.id} className="text-xs text-muted-foreground">
-        {FIELD_LABELS[field]}
-      </FieldLabel>
+      <div className="flex items-center justify-between gap-2">
+        <FieldLabel htmlFor={props.id} className="text-xs text-muted-foreground">
+          {FIELD_LABELS[field]}
+        </FieldLabel>
+        {/* iPad's keyboard has its own microphone; Windows uses Win+H. */}
+        {isMac && DICTATED.has(field) && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                disabled={disabled}
+                aria-label={`Dictate ${FIELD_LABELS[field].toLowerCase()}`}
+                className="-my-1 text-muted-foreground"
+                // Keep the field's focus and caret: dictation types where the caret is.
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={dictate}
+              >
+                <Mic />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Dictate with your Mac’s dictation</TooltipContent>
+          </Tooltip>
+        )}
+      </div>
       {multiline ? <Textarea {...props} rows={rows} className={cn("resize-y", rows > 2 ? "min-h-28" : "min-h-14")} /> : <Input {...props} />}
       {tooLong ? (
         <FieldDescription className="text-xs text-(--workspace-photos)">

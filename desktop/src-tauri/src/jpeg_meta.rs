@@ -98,6 +98,60 @@ pub fn read_captions(path: &Path) -> Captions {
     iim_captions(&iim_datasets(&b, &segs))
 }
 
+/// The XMP packet embedded in a JPEG, if it has one.
+pub fn read_xmp(path: &Path) -> Option<String> {
+    let b = read_head(path).ok()?;
+    let (segs, _) = layout(&b).ok()?;
+    let s = segs.iter().find(|s| is_xmp(&b, s))?;
+    Some(String::from_utf8_lossy(&body(&b, s)[XMP_HEADER.len()..]).to_string())
+}
+
+/// Rewrites a JPEG's XMP packet with `edit` (starting from an empty packet when it has none),
+/// keeping every other segment and every byte of image data. Verified before it replaces the
+/// file; nothing is written when the packet doesn't change.
+pub fn rewrite_xmp(path: &Path, edit: impl FnOnce(&str) -> String) -> Result<(), String> {
+    let _access = crate::data::access(path).map_err(|e| e.to_string())?;
+    let old = std::fs::read(path).map_err(|e| e.to_string())?;
+    let (segs, scan) = layout(&old)?;
+    let existing = segs.iter().find(|s| is_xmp(&old, s));
+    let before = match existing {
+        Some(s) => String::from_utf8_lossy(&body(&old, s)[XMP_HEADER.len()..]).to_string(),
+        None => xmp::jpeg_packet(),
+    };
+    let packet = edit(&before);
+    if packet == before {
+        return Ok(());
+    }
+    let len = 2 + XMP_HEADER.len() + packet.len();
+    if len > 0xFFFF {
+        return Err("the metadata is too large to embed in the JPEG (XMP is limited to 64 KB)".into());
+    }
+    let mut app1 = vec![0xFF, 0xE1, (len >> 8) as u8, len as u8];
+    app1.extend_from_slice(XMP_HEADER);
+    app1.extend_from_slice(packet.as_bytes());
+    let at = segs.iter().position(|s| is_xmp(&old, s)).unwrap_or_else(|| segs.iter().position(|s| !(0xE0..=0xE1).contains(&s.marker)).unwrap_or(segs.len()));
+    let mut out = Vec::with_capacity(old.len() + app1.len());
+    out.extend_from_slice(&[0xFF, 0xD8]);
+    for (n, s) in segs.iter().enumerate() {
+        if n == at {
+            out.extend_from_slice(&app1);
+        }
+        if !is_xmp(&old, s) {
+            out.extend_from_slice(&old[s.start..s.end]);
+        }
+    }
+    if at >= segs.len() {
+        out.extend_from_slice(&app1);
+    }
+    let new_scan = out.len();
+    out.extend_from_slice(&old[scan..]);
+    let (new_segs, check_scan) = layout(&out)?;
+    if check_scan != new_scan || dimensions(&out, &new_segs) != dimensions(&old, &segs) || out[new_scan..] != old[scan..] {
+        return Err("the rewritten file didn’t verify, so the original was kept".into());
+    }
+    xmp::write_atomic(path, &out).map_err(|e| e.to_string())
+}
+
 /// Metadata always precedes the scan; a JPEG's first megabyte holds all of it.
 fn read_head(path: &Path) -> std::io::Result<Vec<u8>> {
     let _access = crate::data::access(path)?;
@@ -142,7 +196,13 @@ fn iim_captions(sets: &[Dataset]) -> Captions {
 pub fn embed(path: &Path, captions: &Captions, fields: &[Field], mode: JpegMode, date_created: Option<(String, String)>) -> Result<(), String> {
     let _access = crate::data::access(path).map_err(|e| e.to_string())?;
     let old = std::fs::read(path).map_err(|e| e.to_string())?;
-    let (segs, scan) = layout(&old)?;
+    let out = embed_bytes(&old, captions, fields, mode, date_created)?;
+    xmp::write_atomic(path, &out).map_err(|e| e.to_string())
+}
+
+/// Prepare a JPEG with updated captions without publishing a partial file.
+pub fn embed_bytes(old: &[u8], captions: &Captions, fields: &[Field], mode: JpegMode, date_created: Option<(String, String)>) -> Result<Vec<u8>, String> {
+    let (segs, scan) = layout(old)?;
 
     // XMP
     let existing = segs.iter().find(|s| is_xmp(&old, s));
@@ -231,7 +291,7 @@ pub fn embed(path: &Path, captions: &Captions, fields: &[Field], mode: JpegMode,
     if check_scan != new_scan || dimensions(&out, &new_segs) != dimensions(&old, &segs) || out[new_scan..] != old[scan..] {
         return Err("the rewritten file didn’t verify, so the original was kept".into());
     }
-    xmp::write_atomic(path, &out).map_err(|e| e.to_string())
+    Ok(out)
 }
 
 /// Rewrites existing ASCII tags in IFD0 of an EXIF APP1 segment (`FF E1 len "Exif\0\0" TIFF…`).

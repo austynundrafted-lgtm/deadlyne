@@ -9,6 +9,7 @@ import { isIPad } from "@/lib/format"
 export type DragItem =
   | { kind: "shoot"; path: string; label: string; from?: string }
   | { kind: "collection"; id: string; label: string }
+  | { kind: "photo"; id: string; folder: string; label: string }
 
 interface DropTarget {
   accepts: (item: DragItem) => boolean
@@ -46,9 +47,9 @@ function targetAt(x: number, y: number, item: DragItem): string | null {
 }
 
 /** Pointer-down handler that starts a drag after the pointer moves a few pixels. */
-export function dragSource(getItem: () => DragItem) {
+export function dragSource(getItem: () => DragItem, allowTouch = false) {
   return (e: React.PointerEvent) => {
-    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.pointerType === "touch") return
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || (e.pointerType === "touch" && !allowTouch)) return
     const start = { x: e.clientX, y: e.clientY }
     let item: DragItem | null = null
 
@@ -64,10 +65,11 @@ export function dragSource(getItem: () => DragItem) {
     const end = (ev: PointerEvent | KeyboardEvent) => {
       window.removeEventListener("pointermove", move)
       window.removeEventListener("pointerup", end)
+      window.removeEventListener("pointercancel", end)
       window.removeEventListener("keydown", cancel, true)
       document.body.style.cursor = ""
       if (!item) return
-      const cancelled = ev instanceof KeyboardEvent
+      const cancelled = ev instanceof KeyboardEvent || ev.type === "pointercancel"
       const over = cancelled ? null : useDnd.getState().over
       useDnd.setState({ item: null, over: null })
       // The click that ends a drag shouldn't also open what was under the pointer.
@@ -86,6 +88,7 @@ export function dragSource(getItem: () => DragItem) {
     }
     window.addEventListener("pointermove", move)
     window.addEventListener("pointerup", end)
+    window.addEventListener("pointercancel", end)
     window.addEventListener("keydown", cancel, true)
   }
 }

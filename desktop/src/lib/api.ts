@@ -84,9 +84,32 @@ export const JPEG_MODES: { value: JpegMode; label: string }[] = [
   { value: "off", label: "Don’t write into JPGs" },
 ]
 
+/** Tonal adjustments, stored in Camera Raw's own XMP fields (see develop.rs). */
+export interface Adjust {
+  /** Stops, −5 to +5. */
+  exposure: number
+  /** −100 to +100, like Lightroom's sliders. */
+  contrast: number
+  highlights: number
+  shadows: number
+  whites: number
+  blacks: number
+}
+export const NO_ADJUST: Adjust = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, whites: 0, blacks: 0 }
+export const isAdjusted = (a?: Adjust | null): a is Adjust =>
+  !!a && (Math.abs(a.exposure) >= 0.005 || a.contrast !== 0 || a.highlights !== 0 || a.shadows !== 0 || a.whites !== 0 || a.blacks !== 0)
+/** `adj=` for image URLs, empty when there's nothing to draw. */
+const adjParam = (a?: Adjust | null) =>
+  isAdjusted(a) ? `adj=${[a.exposure.toFixed(2), a.contrast, a.highlights, a.shadows, a.whites, a.blacks].join(",")}` : ""
+const query = (...parts: string[]) => {
+  const q = parts.filter(Boolean).join("&")
+  return q ? `?${q}` : ""
+}
+
 export type Photo = PhotoEntry & Culling & {
   meta?: Meta
   captions: Captions
+  adjust?: Adjust
   /** A paired JPG's own orientation after it was rotated here (the loupe reads it). */
   jpegOrientation?: number
   /** How many times it was rotated this session: fresh thumbnail URLs after each turn. */
@@ -98,14 +121,23 @@ export function scanFolder(path: string) {
 }
 
 export function loadDetails(photos: PhotoEntry[]) {
-  return invoke<{ meta: Meta; culling: Culling; captions: Captions }[]>("load_details", {
+  return invoke<{ meta: Meta; culling: Culling; captions: Captions; adjust: Adjust }[]>("load_details", {
     photos: photos.map((p) => ({ id: p.id, sidecar: p.sidecar, raw: p.raw, jpeg: p.jpeg })),
   })
 }
 
+// Caption writes are serialized so export never reads a sidecar or JPEG while an earlier edit
+// is still being saved. Failed writes stay associated with their photos until a successful retry.
+let captionWrites: Promise<void> = Promise.resolve()
+const captionWriteFailures = new Map<string, Set<CaptionField>>()
+export async function awaitCaptionWrites(photos: Photo[]): Promise<Set<string>> {
+  await captionWrites
+  return new Set(photos.filter((p) => captionWriteFailures.has(p.id)).map((p) => p.id))
+}
+
 /** Writes caption `fields` for each photo (sidecar and/or inside the JPG). Resolves to failures. */
 export function saveCaptions(photos: Photo[], fields: CaptionField[], jpegMode: JpegMode) {
-  return invoke<string[]>("save_captions", {
+  const write = captionWrites.then(() => invoke<string[]>("save_captions", {
     items: photos.map((p) => ({
       sidecar: p.sidecar,
       ext: p.id.split(".").pop()?.toUpperCase() ?? "",
@@ -115,8 +147,48 @@ export function saveCaptions(photos: Photo[], fields: CaptionField[], jpegMode: 
     })),
     fields,
     jpegMode,
+  }))
+  const tracked = write.then((failures) => {
+    for (const p of photos) {
+      const pending = new Set(captionWriteFailures.get(p.id) ?? [])
+      for (const field of fields) failures.length ? pending.add(field) : pending.delete(field)
+      if (pending.size) captionWriteFailures.set(p.id, pending)
+      else captionWriteFailures.delete(p.id)
+    }
+    return failures
+  }, (error) => {
+    for (const p of photos) captionWriteFailures.set(p.id, new Set([...(captionWriteFailures.get(p.id) ?? []), ...fields]))
+    throw error
   })
+  captionWrites = tracked.then(() => {}, () => {})
+  return tracked
 }
+
+/** Where a photo's XMP lives: a RAW's sidecar, or inside a JPG on its own. */
+const xmpTarget = (p: Photo) => ({ sidecar: p.sidecar, ext: p.id.split(".").pop()?.toUpperCase() ?? "", hasRaw: !!p.raw, jpeg: p.jpeg })
+
+/** Writes each photo's `adjust` in Camera Raw's fields. Resolves to failures. */
+export function saveAdjustments(photos: Photo[]) {
+  return invoke<string[]>("save_adjustments", { items: photos.map((p) => ({ ...xmpTarget(p), adjust: p.adjust ?? NO_ADJUST })) })
+}
+
+export interface XmpProperty {
+  name: string
+  value: string
+  structured: boolean
+}
+export interface XmpInspection {
+  file: string | null
+  properties: XmpProperty[]
+}
+export const readMetadata = (p: Photo) => invoke<XmpInspection>("read_metadata", { target: xmpTarget(p) })
+export const removeMetadata = (p: Photo, names: string[]) => invoke<XmpInspection>("remove_metadata", { target: xmpTarget(p), names })
+
+/** Hands files to Lightroom Classic or Lightroom (Mac). Resolves to the app's name. */
+export const openInLightroom = (paths: string[]) => invoke<string>("open_in_lightroom", { paths })
+
+/** The system's dictation in the focused field (macOS). False where there's none to start. */
+export const startDictation = () => invoke<boolean>("start_dictation")
 
 /** Writes rating, label and tag to each photo's XMP sidecar. Resolves to the files that failed. */
 export function saveCulling(photos: Photo[]) {
@@ -134,17 +206,20 @@ export function saveCulling(photos: Photo[]) {
 
 /** Small upright JPEG for the contact sheet, served by Rust over the `thumb` scheme. A photo
  *  rotated here passes its `rotated` count, so the webview fetches the new thumbnail. */
-export const thumbUrl = (path: string, rotated?: number) => `${convertFileSrc(path, "thumb")}${rotated ? `?r=${rotated}` : ""}`
+export const thumbUrl = (path: string, rotated?: number, adjust?: Adjust | null) =>
+  `${convertFileSrc(path, "thumb")}${query(rotated ? `r=${rotated}` : "", adjParam(adjust))}`
 
 /** The camera's own little preview (about 160 px), shown softly while the thumbnail is made. */
-export const tinyThumbUrl = (path: string, rotated?: number) => `${convertFileSrc(path, "thumb")}?tiny${rotated ? `&r=${rotated}` : ""}`
+export const tinyThumbUrl = (path: string, rotated?: number, adjust?: Adjust | null) =>
+  `${convertFileSrc(path, "thumb")}${query("tiny", rotated ? `r=${rotated}` : "", adjParam(adjust))}`
 
 /** Tells Rust which photos the contact sheet has on screen, so they are made first. */
 export const thumbsWanted = (paths: string[]) => invoke("thumbs_wanted", { paths })
 
 /** Full embedded JPEG pixels; Rust neutralizes EXIF auto-rotation so the loupe applies
  * `meta.orientation` exactly once. Version the URL to bypass older auto-rotated cache entries. */
-export const previewUrl = (path: string) => `${convertFileSrc(path, "preview")}?v=2`
+export const previewUrl = (path: string, adjust?: Adjust | null, edge?: number) =>
+  `${convertFileSrc(path, "preview")}${query("v=2", adjParam(adjust), edge ? `edge=${edge}` : "")}`
 
 export const previewOrientation = (path: string) => invoke<number>("preview_orientation", { path })
 
@@ -229,6 +304,9 @@ export function photoFileName(p: PhotoEntry, scope: FileScope): string {
 export interface Card {
   path: string
   name: string
+  /** The app may read it. The sandboxed Mac App Store build sees a newly inserted card before
+   *  the photographer has allowed access to it. */
+  granted: boolean
 }
 export interface SourceInfo {
   camera: string

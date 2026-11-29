@@ -1,6 +1,6 @@
 // Actions shared by buttons, menus, keyboard shortcuts and drag-and-drop.
 import { toast } from "sonner"
-import { FILE_SCOPES, openFiles, primaryFile, reveal } from "@/lib/api"
+import { FILE_SCOPES, openFiles, openInLightroom, primaryFile, reveal } from "@/lib/api"
 import { pickFolder } from "@/lib/platform"
 import { targetPhotos, useStore } from "@/store"
 import { useUI } from "@/ui"
@@ -48,6 +48,27 @@ export function revealTarget() {
   const s = useStore.getState()
   const p = targetPhotos(s)[0]
   if (p) reveal(primaryFile(p, s.fileScope))
+}
+
+/**
+ * Hands the tagged or selected photos to Lightroom, which shows its own import screen. Captions,
+ * ratings, labels and adjustments go along in the XMP Lightroom reads (a RAW's sidecar beside it).
+ */
+export async function sendToLightroom(which: "tagged" | "selected") {
+  const s = useStore.getState()
+  const photos = which === "tagged" ? s.photos.filter((p) => p.tagged) : targetPhotos(s)
+  if (!photos.length) {
+    toast(which === "tagged" ? "No tagged photos yet. Press T to tag." : "Select photos first.")
+    return
+  }
+  try {
+    const app = await openInLightroom(photos.map((p) => primaryFile(p, s.fileScope)))
+    toast.success(`Sent ${photos.length} photo${photos.length === 1 ? "" : "s"} to ${app}`, {
+      description: "Finish the import there. Captions, ratings and adjustments come along in their XMP.",
+    })
+  } catch (e) {
+    toast.error("Couldn’t send to Lightroom", { description: String(e) })
+  }
 }
 
 /** Most apps open one window per file, so a whole game's worth is almost always a slip. */

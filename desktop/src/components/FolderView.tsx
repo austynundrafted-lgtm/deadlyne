@@ -6,6 +6,7 @@ import {
   ArrowDownUp,
   ChevronDown,
   ChevronRight,
+  Columns2,
   Eye,
   FolderPlus,
   Link2,
@@ -33,7 +34,7 @@ import { baseName, folderTitle, isWithin, parentPath, rootShootOf, SECTION_TITLE
 import { SORT_KEYS, sortLabel, type SortKey } from "@/lib/sort"
 import { cn } from "@/lib/utils"
 import { continueReviewing, useOpenFolderProgress } from "@/lib/viewing"
-import { useStore, type FolderDoc, type FolderTab } from "@/store"
+import { useStore, useVisiblePhotos, type FolderDoc, type FolderTab } from "@/store"
 import { ContextEntries, FolderEntries, type MenuEntry } from "@/components/LibraryMenus"
 import { FolderItems, subfolderItem, useViewMode, ViewModeToggle } from "@/components/LibraryView"
 import { viewedSummary } from "@/components/ViewProgress"
@@ -76,6 +77,8 @@ export function FolderBar() {
       search: s.search,
     })),
   )
+  const visible = useVisiblePhotos()
+  const comparing = useStore((s) => !!s.comparison)
   const shoots = useLibrary((s) => s.shoots)
 
   // Origin › shoot › … › this folder
@@ -155,6 +158,10 @@ export function FolderBar() {
           ))}
       </ToggleGroup>
 
+      {folderTab === "photos" && <Tooltip>
+        <TooltipTrigger asChild><Button variant="ghost" size="sm" aria-label="Compare photos" aria-pressed={comparing} disabled={visible.length < 2} onClick={() => comparing ? useStore.getState().setLoupe(false) : useStore.getState().startComparison()}><Columns2 /><span className="hidden @4xl/bar:inline">Compare</span></Button></TooltipTrigger>
+        <TooltipContent>Compare two photos <Kbd>C</Kbd></TooltipContent>
+      </Tooltip>}
       <ReviewProgress />
 
       {folderTab !== "photos" && <ViewModeToggle />}
@@ -219,13 +226,13 @@ function SortMenu() {
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
-        <DropdownMenuSeparator />
+        {sort.key !== "manual" && <><DropdownMenuSeparator />
         <DropdownMenuRadioGroup value={sort.reverse ? "reverse" : "forward"} onValueChange={(v) => setSort({ ...sort, reverse: v === "reverse" })}>
           <DropdownMenuRadioItem value="forward">{directions[0]}</DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="reverse">{directions[1]}</DropdownMenuRadioItem>
-        </DropdownMenuRadioGroup>
+        </DropdownMenuRadioGroup></>}
         <DropdownMenuSeparator />
-        <p className="px-2 py-1.5 text-xs text-muted-foreground">Remembered for each shoot. RAW + JPG pairs stay together.</p>
+        <p className="px-2 py-1.5 text-xs text-muted-foreground">Drag a photo’s handle to make a custom order. Remembered for each shoot; RAW + JPG pairs stay together.</p>
       </DropdownMenuContent>
     </DropdownMenu>
   )

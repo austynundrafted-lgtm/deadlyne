@@ -175,12 +175,109 @@ pub struct MenuState {
     pub file_scope: String,
     /// The library sidebar is expanded (not the rail).
     pub sidebar: bool,
+    /// The contact sheet's order (`SortKey` in lib/sort.ts), whether it is reversed, and the
+    /// two direction names for that key ("Oldest First", "Newest First"…).
+    pub sort_key: String,
+    pub sort_reverse: bool,
+    pub sort_directions: [String; 2],
 }
 
 #[derive(Deserialize)]
 pub struct RecentItem {
     pub path: String,
     pub name: String,
+}
+
+/// Lightroom Classic first, then Lightroom (the cloud app, direct or Mac App Store).
+#[cfg(target_os = "macos")]
+const LIGHTROOMS: [&str; 3] = ["com.adobe.LightroomClassicCC7", "com.adobe.lightroomCC", "com.adobe.mas.lightroomCC"];
+
+/// Hands photos to Lightroom, which opens its own import screen for them. Their XMP (captions,
+/// ratings, labels, adjustments) is read there: a RAW's sidecar beside it, a JPG's inside it.
+/// Returns the name of the Lightroom app used.
+#[tauri::command]
+pub fn open_in_lightroom(paths: Vec<String>) -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_app_kit::{NSWorkspace, NSWorkspaceOpenConfiguration};
+        use objc2_foundation::{NSArray, NSString, NSURL};
+        if paths.is_empty() {
+            return Err("Choose some photos first.".into());
+        }
+        #[allow(unused_mut)]
+        let mut apps: Vec<String> = LIGHTROOMS.iter().map(|s| s.to_string()).collect();
+        // Development builds can point this at another app to test the hand-off.
+        #[cfg(debug_assertions)]
+        if let Ok(id) = std::env::var("DEADLYNE_LIGHTROOM_BUNDLE") {
+            apps = vec![id];
+        }
+        objc2::rc::autoreleasepool(|_| {
+            let workspace = NSWorkspace::sharedWorkspace();
+            let app = apps
+                .iter()
+                .find_map(|id| workspace.URLForApplicationWithBundleIdentifier(&NSString::from_str(id)))
+                .ok_or("Lightroom isn’t installed on this Mac.")?;
+            // The sandboxed store build passes its access on to Lightroom while these are held.
+            let _leases = paths.iter().map(|p| crate::data::access(Path::new(p))).collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+            let urls: Vec<_> = paths.iter().map(|p| NSURL::fileURLWithPath(&NSString::from_str(p))).collect();
+            let config = NSWorkspaceOpenConfiguration::configuration();
+            config.setActivates(true);
+            workspace.openURLs_withApplicationAtURL_configuration_completionHandler(&NSArray::from_retained_slice(&urls), &app, &config, None);
+            let name = app.URLByDeletingPathExtension().and_then(|u| u.lastPathComponent()).map(|n| n.to_string());
+            Ok(name.unwrap_or_else(|| "Lightroom".into()))
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = paths;
+        Err("Sending to Lightroom is available on the Mac.".into())
+    }
+}
+
+/// Starts the system's dictation in the focused text field, as Edit › Start Dictation does.
+/// Spoken words arrive as ordinary typing, so code replacements still expand. macOS asks to
+/// turn Dictation on the first time if it's off. Returns false where there's no such command.
+#[tauri::command]
+pub fn start_dictation(app: AppHandle) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2::rc::Retained;
+        use objc2::runtime::Sel;
+        use objc2::Message;
+        use objc2_app_kit::NSMenu;
+        /// The menu item macOS adds to Edit for dictation, wherever it ends up.
+        fn find(menu: &NSMenu, action: Sel) -> Option<(Retained<NSMenu>, isize)> {
+            for i in 0..menu.numberOfItems() {
+                let item = menu.itemAtIndex(i)?;
+                if item.action() == Some(action) {
+                    return Some((menu.retain(), i));
+                }
+                if let Some(found) = item.submenu().and_then(|sub| find(&sub, action)) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        let _ = app.run_on_main_thread(|| {
+            let Some(mtm) = objc2::MainThreadMarker::new() else { return };
+            let ns_app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+            let action = objc2::sel!(startDictation:);
+            // Choosing Edit › Start Dictation… is what reliably reaches the web view's text field;
+            // sending the action down the responder chain directly does nothing there.
+            match ns_app.mainMenu().and_then(|menu| find(&menu, action)) {
+                Some((menu, index)) => menu.performActionForItemAtIndex(index),
+                None => unsafe {
+                    ns_app.sendAction_to_from(action, None, None);
+                },
+            }
+        });
+        true
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        false
+    }
 }
 
 #[tauri::command]
@@ -330,6 +427,7 @@ mod menu {
                 &b.item("copy-tagged", "Copy Tagged Photos To…", Some("Shift+CmdOrCtrl+C"))?,
                 &b.item("move-tagged", "Move Tagged Photos To…", Some("Shift+CmdOrCtrl+M"))?,
                 &b.item("rename", "Rename Photos…", None)?,
+                &b.item("lightroom", "Send Tagged to Lightroom", None)?,
                 &b.sep()?,
                 &b.item("reveal", "Show in Finder", Some("Shift+CmdOrCtrl+R"))?,
                 &b.item("open-default", "Open in Default App", Some("CmdOrCtrl+E"))?,
@@ -370,6 +468,7 @@ mod menu {
                 &b.item("copy-caption", "Copy Caption Info", Some("Alt+CmdOrCtrl+C"))?,
                 &b.item("paste-caption", "Paste Caption Info", Some("Alt+CmdOrCtrl+V"))?,
                 &b.item("fill-credits", "Fill Credits from Profile", Some("Alt+CmdOrCtrl+P"))?,
+                &b.item("xmp", "XMP Metadata…", None)?,
                 &b.sep()?,
                 &b.item("codes", "Code Replacements", None)?,
             ],
@@ -417,6 +516,22 @@ mod menu {
                 &b.check("scope:jpeg", "JPG Only", Some("Alt+CmdOrCtrl+6"))?,
             ],
         )?;
+        let sort = Submenu::with_items(
+            app,
+            "Sort By",
+            true,
+            &[
+                &b.check("sort:manual", "Custom Order", None)?,
+                &b.check("sort:captured", "Capture Time", None)?,
+                &b.check("sort:name", "File Name", None)?,
+                &b.check("sort:rating", "Rating", None)?,
+                &b.check("sort:label", "Color Label", None)?,
+                &b.check("sort:tagged", "Tagged", None)?,
+                &b.sep()?,
+                &b.check("sort:forward", "Oldest First", None)?,
+                &b.check("sort:reverse", "Newest First", None)?,
+            ],
+        )?;
         let view = Submenu::with_items(
             app,
             "View",
@@ -434,6 +549,8 @@ mod menu {
                 &b.check("filter:all", "Show All Photos", Some("Alt+CmdOrCtrl+1"))?,
                 &b.check("filter:tagged", "Show Tagged", Some("Alt+CmdOrCtrl+2"))?,
                 &b.check("filter:untagged", "Show Untagged", Some("Alt+CmdOrCtrl+3"))?,
+                &b.sep()?,
+                &sort,
                 &b.sep()?,
                 &b.item("thumbs-bigger", "Larger Thumbnails", Some("CmdOrCtrl+="))?,
                 &b.item("thumbs-smaller", "Smaller Thumbnails", Some("CmdOrCtrl+-"))?,
@@ -507,11 +624,11 @@ mod menu {
             let targets = s.photos && s.has_targets;
             on("new-folder", s.in_folder);
             on("caption-panel", s.in_folder);
-            for id in ["export", "send", "copy-tagged", "move-tagged", "select-tagged", "rename"] {
+            for id in ["export", "send", "copy-tagged", "move-tagged", "select-tagged", "rename", "lightroom"] {
                 on(id, s.has_photos);
             }
             for id in [
-                "reveal", "open-default", "trash", "edit-caption", "copy-caption", "paste-caption", "fill-credits", "tag", "rate:0",
+                "reveal", "open-default", "trash", "edit-caption", "copy-caption", "paste-caption", "fill-credits", "xmp", "tag", "rate:0",
                 "rate:1", "rate:2", "rate:3", "rate:4", "rate:5", "label:0", "label:1", "label:2", "label:3", "label:none", "loupe", "zoom",
                 "rotate-left", "rotate-right",
             ] {
@@ -519,10 +636,13 @@ mod menu {
             }
             for id in [
                 "deselect", "filter:all", "filter:tagged", "filter:untagged", "scope:both", "scope:raw", "scope:jpeg", "thumbs-bigger",
-                "thumbs-smaller", "continue", "unviewed", "auto-advance",
+                "thumbs-smaller", "continue", "unviewed", "auto-advance", "sort:captured", "sort:name", "sort:rating", "sort:label",
+                "sort:tagged", "sort:manual",
             ] {
                 on(id, s.photos);
             }
+            on("sort:forward", s.photos && s.sort_key != "manual");
+            on("sort:reverse", s.photos && s.sort_key != "manual");
             on("sidebar", s.workspace == "photos");
             for w in ["home", "photos", "codes"] {
                 checked(&format!("workspace:{w}"), s.workspace == w);
@@ -532,6 +652,16 @@ mod menu {
             }
             for f in ["both", "raw", "jpeg"] {
                 checked(&format!("scope:{f}"), s.file_scope == f);
+            }
+            for k in ["captured", "name", "rating", "label", "tagged", "manual"] {
+                checked(&format!("sort:{k}"), s.sort_key == k);
+            }
+            checked("sort:forward", !s.sort_reverse);
+            checked("sort:reverse", s.sort_reverse);
+            for (id, name) in [("sort:forward", &s.sort_directions[0]), ("sort:reverse", &s.sort_directions[1])] {
+                if let Some(h) = self.items.get(id) {
+                    h.text(name);
+                }
             }
             checked("caption-panel", s.caption_panel);
             checked("auto-advance", s.auto_advance);

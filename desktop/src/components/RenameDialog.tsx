@@ -24,8 +24,8 @@ const folderName = (folder: string) => folder.split(/[\\/]/).filter(Boolean).pop
 
 export function RenameDialog() {
   const { open, renameWhich } = useUI(useShallow((s) => ({ open: s.rename, renameWhich: s.renameWhich })))
-  const { photos, selected, focus, loupe, folder, sort, busy } = useStore(
-    useShallow((s) => ({ photos: s.photos, selected: s.selected, focus: s.focus, loupe: s.loupe, folder: s.folder, sort: s.sort, busy: s.busy })),
+  const { photos, selected, focus, loupe, folder, sort, manualOrder, busy } = useStore(
+    useShallow((s) => ({ photos: s.photos, selected: s.selected, focus: s.focus, loupe: s.loupe, folder: s.folder, sort: s.sort, manualOrder: s.manualOrder, busy: s.busy })),
   )
   const [which, setWhich] = useState<RenameWhich>(renameWhich)
   const [pattern, setPattern] = useState(() => pref("renamePhotosPattern", "{shoot}_{seq}"))
@@ -40,7 +40,7 @@ export function RenameDialog() {
   const tagged = useMemo(() => photos.filter((p) => p.tagged), [photos])
   const selection = useMemo(() => targetPhotos({ photos, selected, focus, loupe }), [photos, selected, focus, loupe])
   // Numbered in the order the contact sheet shows them.
-  const chosen = useMemo(() => sortPhotos(which === "tagged" ? tagged : which === "selected" ? selection : photos, sort), [which, tagged, selection, photos, sort])
+  const chosen = useMemo(() => sortPhotos(which === "tagged" ? tagged : which === "selected" ? selection : photos, sort, manualOrder), [which, tagged, selection, photos, sort, manualOrder])
   const first = Math.max(0, Number.parseInt(start, 10) || 0)
   const stems = useMemo(() => chosen.map((p, i) => exportName(pattern, p, shoot, first + i)), [chosen, pattern, shoot, first])
   const empty = !pattern.trim() || stems.some((s) => !s.trim())

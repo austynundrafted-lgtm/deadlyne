@@ -4,7 +4,7 @@
 import { invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import { create } from "zustand"
-import type { Photo } from "@/lib/api"
+import { CAPTION_FIELDS, captionValue, isAdjusted, type CaptionField, type Adjust, type Photo } from "@/lib/api"
 import { SEND_FILES, type SendFiles } from "@/lib/ftp"
 import { getSetting, setSetting } from "@/lib/settings"
 
@@ -38,6 +38,7 @@ export interface ExportPrefs {
   renameOn: boolean
   renamePattern: string
   openWhenDone: boolean
+  requiredFields: CaptionField[]
 }
 
 export const DEFAULT_EXPORT_PREFS: ExportPrefs = {
@@ -49,6 +50,7 @@ export const DEFAULT_EXPORT_PREFS: ExportPrefs = {
   renameOn: false,
   renamePattern: "{shoot}_{seq}",
   openWhenDone: true,
+  requiredFields: [],
 }
 
 export interface ExportProgress {
@@ -99,18 +101,23 @@ export function exportName(pattern: string, p: Photo, shoot: string, seq: number
 }
 
 /** The files to write for each photo, with their names. A missing photo has none of the chosen files. */
-export function exportItems(photos: Photo[], files: ExportFiles, rename: ((p: Photo, seq: number) => string) | null) {
-  const items: { files: ExportFile[] }[] = []
+export function missingRequiredFields(photo: Photo, fields: CaptionField[]): CaptionField[] {
+  return fields.filter((field) => !captionValue(photo.captions, field).trim())
+}
+
+export function exportItems(photos: Photo[], files: ExportFiles, rename: ((p: Photo, seq: number) => string) | null, sequences?: Map<string, number>, embedCaptions = false) {
+  const items: { files: ExportFile[]; adjust?: Adjust; captions?: Photo["captions"] }[] = []
   let missing = 0
   photos.forEach((p, i) => {
-    const base = rename ? rename(p, i + 1) : null
+    const base = rename ? rename(p, sequences?.get(p.id) ?? i + 1) : null
     const picked: (string | null)[] = files === "jpeg" ? [p.jpeg] : files === "raw" ? [p.raw, p.raw && p.sidecar] : [p.raw, p.jpeg, p.raw && p.sidecar]
     const real = picked.filter((f): f is string => !!f)
     if (!real.length) {
       missing++
       return
     }
-    items.push({ files: real.map((src) => ({ src, name: base ? base + extension(src) : fileName(src) })) })
+    // Adjustments are drawn into exported JPGs; RAWs carry them in their sidecar.
+    items.push({ files: real.map((src) => ({ src, name: base ? base + extension(src) : fileName(src) })), ...(isAdjusted(p.adjust) ? { adjust: p.adjust } : {}), ...(embedCaptions ? { captions: p.captions } : {}) })
   })
   return { items, missing, files: items.reduce((n, i) => n + i.files.length, 0) }
 }
@@ -133,7 +140,8 @@ export const useExport = create<ExportState>((set, get) => ({
     setSetting("export", prefs)
   },
   load: async () => {
-    set({ prefs: { ...DEFAULT_EXPORT_PREFS, ...(await getSetting<Partial<ExportPrefs>>("export", {})) } })
+    const saved = await getSetting<Partial<ExportPrefs>>("export", {})
+    set({ prefs: { ...DEFAULT_EXPORT_PREFS, ...saved, requiredFields: Array.isArray(saved.requiredFields) ? saved.requiredFields.filter((field): field is CaptionField => CAPTION_FIELDS.includes(field)) : [] } })
   },
 }))
 
@@ -141,17 +149,20 @@ export interface ExportRequest {
   photos: Photo[]
   shoot: string
   subfolder: string | null
+  sequences?: Map<string, number>
+  notifyUser?: boolean
 }
 
 /** Writes the files and resolves to what happened. Progress shows up in `useExport`. */
-export async function runExport({ photos, shoot, subfolder }: ExportRequest, prefs: ExportPrefs): Promise<ExportSummary> {
+export async function runExport({ photos, shoot, subfolder, sequences, notifyUser = true }: ExportRequest, prefs: ExportPrefs): Promise<ExportSummary> {
   if (!prefs.destination) throw new Error("Choose a folder to export to.")
   const rename = prefs.renameOn && prefs.renamePattern.trim() ? (p: Photo, seq: number) => exportName(prefs.renamePattern, p, shoot, seq) : null
-  const { items } = exportItems(photos, prefs.files, rename)
+  const { items } = exportItems(photos, prefs.files, rename, sequences, prefs.requiredFields.length > 0)
   useExport.setState({ running: true, progress: null })
   try {
     return await invoke<ExportSummary>("export_photos", {
       items,
+      notifyUser,
       options: { destination: prefs.destination, subfolder, longEdge: prefs.files === "raw" ? null : prefs.longEdge, quality: prefs.quality },
     })
   } finally {

@@ -24,6 +24,12 @@ pub struct File {
 #[derive(Deserialize)]
 pub struct Item {
     pub files: Vec<File>,
+    /// The photo's tonal adjustments, drawn into exported JPGs.
+    #[serde(default)]
+    pub adjust: Option<crate::develop::Adjust>,
+    /// Validated captions are embedded in the exported JPEG copy, never the original.
+    #[serde(default)]
+    pub captions: Option<crate::iptc::Captions>,
 }
 
 #[derive(Deserialize)]
@@ -68,7 +74,7 @@ pub fn export_cancel() {
 }
 
 #[tauri::command]
-pub async fn export_photos(app: AppHandle, items: Vec<Item>, options: Options) -> Result<Summary, String> {
+pub async fn export_photos(app: AppHandle, items: Vec<Item>, options: Options, notify_user: bool) -> Result<Summary, String> {
     CANCEL.store(false, Ordering::Relaxed);
     let progress = app.clone();
     let summary = jobs::blocking(move || {
@@ -79,7 +85,7 @@ pub async fn export_photos(app: AppHandle, items: Vec<Item>, options: Options) -
     })
     .await;
     match &summary {
-        Ok(s) if !s.cancelled => {
+        Ok(s) if !s.cancelled && notify_user => {
             let folder = std::path::Path::new(&s.folder).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             let mut note = format!("{} to {folder}", crate::native::count(s.files, "photo"));
             if !s.errors.is_empty() {
@@ -116,15 +122,17 @@ pub fn run(items: &[Item], o: &Options, emit: impl Fn(Progress) + Sync) -> Resul
     // just one extension must add the same number to every file, keeping Lightroom's pairing.
     items.par_iter().flat_map_iter(|item| {
         let targets = claim(&folder, &item.files, &claimed);
+        let adjust = item.adjust.filter(|a| !a.is_identity());
+        let captions = item.captions.as_ref();
         item.files.iter().enumerate().map(move |(i, f)| {
-            (f, targets.as_ref().map(|paths| paths[i].clone()).map_err(Clone::clone))
+            (f, adjust, captions, targets.as_ref().map(|paths| paths[i].clone()).map_err(Clone::clone))
         })
-    }).for_each(|(f, target)| {
+    }).for_each(|(f, adjust, captions, target)| {
         if CANCEL.load(Ordering::Relaxed) {
             return;
         }
         let src = Path::new(&f.src);
-        let result = target.and_then(|(path, renamed)| export_one(src, &path, renamed, o.long_edge, quality));
+        let result = target.and_then(|(path, renamed)| export_one(src, &path, renamed, o.long_edge, quality, adjust, captions));
         let n = done.fetch_add(1, Ordering::Relaxed) + 1;
         let mut s = summary.lock().unwrap_or_else(|e| e.into_inner());
         match result {
@@ -164,7 +172,7 @@ fn is_jpeg(p: &Path) -> bool {
     p.extension().is_some_and(|e| e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg"))
 }
 
-fn export_one(src: &Path, target: &Path, renamed: Option<String>, long_edge: Option<u32>, quality: u8) -> Result<Option<Done>, String> {
+fn export_one(src: &Path, target: &Path, renamed: Option<String>, long_edge: Option<u32>, quality: u8, adjust: Option<crate::develop::Adjust>, captions: Option<&crate::iptc::Captions>) -> Result<Option<Done>, String> {
     if !src.exists() {
         // Sidecars are listed whether or not they exist; a missing one isn't an error.
         if src.extension().is_some_and(|e| e.eq_ignore_ascii_case("xmp")) {
@@ -172,10 +180,11 @@ fn export_one(src: &Path, target: &Path, renamed: Option<String>, long_edge: Opt
         }
         return Err("file not found".into());
     }
-    let resized = match long_edge {
-        Some(edge) if is_jpeg(src) => {
+    let resized = match (long_edge, adjust) {
+        (None, None) => None,
+        _ if is_jpeg(src) => {
             let bytes = std::fs::read(src).map_err(|e| e.to_string())?;
-            resize_jpeg(&bytes, edge, quality)?
+            process_jpeg(&bytes, long_edge, quality, adjust)?
         }
         _ => None,
     };
@@ -183,8 +192,20 @@ fn export_one(src: &Path, target: &Path, renamed: Option<String>, long_edge: Opt
     if target == src {
         return Err("it’s already in this folder".into());
     }
+    // Prepare metadata before creating the destination, so a failed validation rewrite cannot
+    // leave an incomplete or unvalidated JPEG in the delivery folder.
+    let with_captions = if is_jpeg(src) {
+        if let Some(captions) = captions {
+            let original;
+            let bytes = if let Some(bytes) = &resized { bytes.as_slice() } else {
+                original = std::fs::read(src).map_err(|e| e.to_string())?;
+                original.as_slice()
+            };
+            Some(jpeg_meta::embed_bytes(bytes, captions, &crate::iptc::Field::ALL, jpeg_meta::JpegMode::XmpAndIim, None)?)
+        } else { None }
+    } else { None };
     // Both routes refuse a file that appeared in the meantime and clean up failed writes.
-    let written = match &resized {
+    let written = match with_captions.as_ref().or(resized.as_ref()) {
         Some(bytes) => fileops::write_new(target, |out| {
             out.write_all(bytes)?;
             Ok(bytes.len() as u64)
@@ -219,14 +240,22 @@ fn claim(folder: &Path, files: &[File], claimed: &Mutex<HashSet<PathBuf>>) -> Re
 
 /// A copy of `src` scaled so its long edge is `long_edge` pixels, upright, with the original's
 /// metadata segments carried over. None when the image is already that small (copy it as is).
+#[cfg_attr(not(test), allow(dead_code))] // Kept for resizing JPGs on the way to FTP (roadmap).
 pub fn resize_jpeg(src: &[u8], long_edge: u32, quality: u8) -> Result<Option<Vec<u8>>, String> {
+    process_jpeg(src, Some(long_edge), quality, None)
+}
+
+/// Resizes a JPEG and/or draws tonal adjustments into it. None when there's nothing to do
+/// (no adjustments and already small enough), so the file is copied as it is.
+fn process_jpeg(src: &[u8], long_edge: Option<u32>, quality: u8, adjust: Option<crate::develop::Adjust>) -> Result<Option<Vec<u8>>, String> {
     let (segs, _) = jpeg_meta::layout(src)?;
     let mut decoder = jpeg_decoder::Decoder::new(std::io::Cursor::new(src));
     decoder.read_info().map_err(|e| e.to_string())?;
     let info = decoder.info().ok_or("unreadable JPEG")?;
     let (w, h) = (info.width as u32, info.height as u32);
     let long = w.max(h);
-    if long <= long_edge.max(1) {
+    let long_edge = long_edge.unwrap_or(long).min(long).max(1);
+    if long <= long_edge && adjust.is_none() {
         return Ok(None);
     }
     let scale = |edge: u32| ((edge as u64 * long_edge as u64 + long as u64 / 2) / long as u64).max(1) as u32;
@@ -235,7 +264,10 @@ pub fn resize_jpeg(src: &[u8], long_edge: u32, quality: u8) -> Result<Option<Vec
     // DCT scaling gets within 2× nearly for free; Lanczos does the rest.
     let (sw, sh) = decoder.scale(tw.min(0xFFFF) as u16, th.min(0xFFFF) as u16).map_err(|e| e.to_string())?;
     let pixels = decoder.decode().map_err(|e| e.to_string())?;
-    let rgb = images::to_rgb(decoder.info().ok_or("unreadable JPEG")?.pixel_format, pixels);
+    let mut rgb = images::to_rgb(decoder.info().ok_or("unreadable JPEG")?.pixel_format, pixels);
+    if let Some(a) = adjust {
+        crate::develop::apply_lut(&mut rgb, &crate::develop::lut(&a));
+    }
     let img = image::RgbImage::from_raw(sw as u32, sh as u32, rgb).ok_or("unreadable JPEG")?;
     let img = if (sw as u32, sh as u32) != (tw, th) { image::imageops::resize(&img, tw, th, image::imageops::FilterType::Lanczos3) } else { img };
 
@@ -265,7 +297,7 @@ pub fn resize_jpeg(src: &[u8], long_edge: u32, quality: u8) -> Result<Option<Vec
         let b = jpeg_meta::body(src, s);
         match s.marker {
             0xE1 if b.starts_with(b"Exif\0\0") => out.extend(patch_exif(&src[s.start..s.end], out_w, out_h)),
-            0xE1 if jpeg_meta::is_xmp(src, s) => out.extend(patch_xmp(&src[s.start..s.end])),
+            0xE1 if jpeg_meta::is_xmp(src, s) => out.extend(patch_xmp(&src[s.start..s.end], adjust.is_some())),
             0xE2 if b.starts_with(b"ICC_PROFILE\0") => out.extend_from_slice(&src[s.start..s.end]),
             0xED => out.extend_from_slice(&src[s.start..s.end]),
             _ => {}
@@ -335,7 +367,11 @@ fn patch_exif(seg: &[u8], w: u32, h: u32) -> Vec<u8> {
 }
 
 /// Sets `tiff:Orientation` to 1 in an XMP APP1 segment, if it's there, keeping the segment's size.
-fn patch_xmp(seg: &[u8]) -> Vec<u8> {
+/// With `baked`, the adjustments now drawn into the pixels are removed too, so Lightroom doesn't
+/// apply them a second time.
+fn patch_xmp(seg: &[u8], baked: bool) -> Vec<u8> {
+    let seg = if baked { unbake(seg) } else { seg.to_vec() };
+    let seg = seg.as_slice();
     let Ok(text) = std::str::from_utf8(&seg[4..]) else { return seg.to_vec() };
     let mut s = text.to_string();
     for (from, to) in [("tiff:Orientation=\"", "\""), ("<tiff:Orientation>", "</tiff:Orientation>")] {
@@ -351,6 +387,21 @@ fn patch_xmp(seg: &[u8]) -> Vec<u8> {
     }
     let mut out = seg[..4].to_vec();
     out.extend_from_slice(s.as_bytes());
+    out
+}
+
+/// The XMP segment without the adjustment fields, with its length recomputed.
+fn unbake(seg: &[u8]) -> Vec<u8> {
+    let header = 4 + jpeg_meta::XMP_HEADER.len();
+    let Some(text) = seg.get(header..).and_then(|t| std::str::from_utf8(t).ok()) else { return seg.to_vec() };
+    let packet = crate::develop::apply(&crate::develop::Adjust::default(), text);
+    let len = 2 + jpeg_meta::XMP_HEADER.len() + packet.len();
+    if len > 0xFFFF {
+        return seg.to_vec();
+    }
+    let mut out = vec![0xFF, 0xE1, (len >> 8) as u8, len as u8];
+    out.extend_from_slice(jpeg_meta::XMP_HEADER);
+    out.extend_from_slice(packet.as_bytes());
     out
 }
 
@@ -379,7 +430,7 @@ mod tests {
         // The destination's older RAW must keep its own name and sidecar association.
         std::fs::write(dest.join("Game.CR3"), b"older photo").unwrap();
         let o = Options { destination: dest.to_string_lossy().into(), subfolder: None, long_edge: None, quality: 88 };
-        let s = run(&[Item { files }], &o, |_| {}).unwrap();
+        let s = run(&[Item { files, adjust: None, captions: None }], &o, |_| {}).unwrap();
         assert_eq!(s.files, 3, "{:?}", s.errors);
         assert_eq!(s.renamed.len(), 3);
         assert_eq!(std::fs::read(dest.join("Game.CR3")).unwrap(), b"older photo");
@@ -387,6 +438,65 @@ mod tests {
             assert_eq!(std::fs::read(dest.join(format!("Game-1.{ext}"))).unwrap(), ext.as_bytes());
         }
         assert!(!dest.join("Game.xmp").exists(), "the new sidecar must not attach to the older RAW");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn adjustments_are_drawn_into_exported_jpgs_once() {
+        let dir = std::env::temp_dir().join(format!("deadlyne-export-adjust-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("Grey.JPG");
+        let grey = image::RgbImage::from_pixel(400, 300, image::Rgb([90, 90, 90]));
+        let mut bytes = vec![];
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 95).encode_image(&grey).unwrap();
+        std::fs::write(&src, bytes).unwrap();
+        let adjust = crate::develop::Adjust { exposure: 1.0, ..Default::default() };
+        jpeg_meta::rewrite_xmp(&src, |t| crate::develop::apply(&adjust, t)).unwrap();
+        let o = Options { destination: dir.join("Out").to_string_lossy().into(), subfolder: None, long_edge: None, quality: 90 };
+        let items = [Item { files: vec![File { src: src.to_string_lossy().into(), name: "Grey.JPG".into() }], adjust: Some(adjust), captions: None }];
+        let s = run(&items, &o, |_| {}).unwrap();
+        assert_eq!(s.files, 1, "{:?}", s.errors);
+        let out = dir.join("Out/Grey.JPG");
+        let mut d = jpeg_decoder::Decoder::new(std::io::Cursor::new(std::fs::read(&out).unwrap()));
+        let px = d.decode().unwrap();
+        assert!(px[0] > 110, "a stop brighter, got {}", px[0]);
+        // Drawn in, so the copy no longer asks Lightroom to brighten it again.
+        assert_eq!(crate::develop::read_jpeg(&out), crate::develop::Adjust::default());
+        assert_eq!(crate::develop::read_jpeg(&src), adjust, "the original keeps its settings");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn validated_captions_are_in_the_delivered_copy_only() {
+        let dir = std::env::temp_dir().join(format!("deadlyne-export-valid-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("photo.JPG");
+        let original = sample(160, 100);
+        std::fs::write(&src, &original).unwrap();
+        let captions = crate::iptc::Captions { caption: "The winning play".into(), creator: "Photographer".into(), ..Default::default() };
+        let items = [Item { files: vec![File { src: src.to_string_lossy().into(), name: "photo.JPG".into() }], adjust: None, captions: Some(captions) }];
+        let options = Options { destination: dir.join("Out").to_string_lossy().into(), subfolder: None, long_edge: None, quality: 88 };
+        let result = run(&items, &options, |_| {}).unwrap();
+        assert_eq!(result.files, 1, "{:?}", result.errors);
+        let delivered = jpeg_meta::read_captions(&dir.join("Out/photo.JPG"));
+        assert_eq!(delivered.caption, "The winning play");
+        assert_eq!(delivered.creator, "Photographer");
+        assert_eq!(std::fs::read(&src).unwrap(), original);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn invalid_jpeg_does_not_leave_a_delivered_file() {
+        let dir = std::env::temp_dir().join(format!("deadlyne-export-invalid-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("bad.JPG");
+        std::fs::write(&src, b"not a jpeg").unwrap();
+        let items = [Item { files: vec![File { src: src.to_string_lossy().into(), name: "bad.JPG".into() }], adjust: None, captions: Some(Default::default()) }];
+        let options = Options { destination: dir.join("Out").to_string_lossy().into(), subfolder: None, long_edge: None, quality: 88 };
+        let result = run(&items, &options, |_| {}).unwrap();
+        assert_eq!(result.files, 0);
+        assert_eq!(result.errors.len(), 1);
+        assert!(!dir.join("Out/bad.JPG").exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -425,6 +535,8 @@ mod tests {
                 File { src: src.to_string_lossy().into(), name: "Game_0001.JPG".into() },
                 File { src: dir.join("MCD_0001.xmp").to_string_lossy().into(), name: "Game_0001.xmp".into() },
             ],
+            adjust: None,
+            captions: None,
         }];
         let o = Options { destination: dir.to_string_lossy().into(), subfolder: Some("Out".into()), long_edge: Some(300), quality: 85 };
         let s = run(&items, &o, |_| {}).unwrap();
@@ -458,7 +570,7 @@ mod tests {
                 if let Some(j) = &p.jpeg {
                     files.push(File { src: j.clone(), name: format!("{base}.JPG") });
                 }
-                Item { files }
+                Item { files, adjust: None, captions: None }
             })
             .collect();
         let dest = shoot.parent().unwrap().join("Export_Dest");

@@ -2,9 +2,9 @@
 // JPEG when it's decoded, and pre-loads the neighbours so flipping is instant. Click or Z zooms
 // to 100% at that point to check focus; drag or scroll pans, and another click fits it again.
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
-import { Check, ChevronLeft, ChevronRight, FastForward, RotateCcw, RotateCw, Star, X, ZoomIn } from "lucide-react"
+import { Check, ChevronLeft, ChevronRight, FastForward, RotateCcw, RotateCw, SlidersHorizontal, Star, X, ZoomIn } from "lucide-react"
 import { useShallow } from "zustand/react/shallow"
-import { photoFileName, previewOrientation, previewUrl, primaryFile, thumbUrl } from "@/lib/api"
+import { isAdjusted, NO_ADJUST, photoFileName, previewOrientation, previewUrl, primaryFile, thumbUrl, type Adjust, type Photo } from "@/lib/api"
 import { isIPad, labelColor, mod, orientationTransform } from "@/lib/format"
 import { PreviewCache } from "@/lib/preview-cache"
 import { cn } from "@/lib/utils"
@@ -12,6 +12,7 @@ import { useStore, useVisiblePhotos } from "@/store"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
+import { Slider } from "@/components/ui/slider"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 type Point = { x: number; y: number }
@@ -55,12 +56,18 @@ export function Loupe() {
 
   const [previews] = useState(() => new PreviewCache())
   const [, refreshPreview] = useState(0)
+  const [adjusting, setAdjusting] = useState(false)
+  /** Slider values while one is being dragged: drawn smaller and faster, saved on release. */
+  const [draft, setDraft] = useState<Adjust | null>(null)
+  useEffect(() => setDraft(null), [focus])
+  /** The last preview shown for this photo, kept on screen while a re-adjusted one decodes. */
+  const lastShown = useRef<{ path: string; url: string; w: number; h: number } | null>(null)
   const previous = list[index - 1]
   const next = list[index + 1]
   const path = photo ? primaryFile(photo, scope) : null
-  const current = path ? previewUrl(path) : null
-  const previousUrl = previous ? previewUrl(primaryFile(previous, scope)) : null
-  const nextUrl = next ? previewUrl(primaryFile(next, scope)) : null
+  const current = path ? previewUrl(path, draft ?? photo.adjust, draft ? 1600 : undefined) : null
+  const previousUrl = previous ? previewUrl(primaryFile(previous, scope), previous.adjust) : null
+  const nextUrl = next ? previewUrl(primaryFile(next, scope), next.adjust) : null
 
   const [fileOrientation, setFileOrientation] = useState<{ path: string; value: number }>()
   // A rotation updates these right away (the sidecar for RAWs, the tag for JPGs), so the loupe
@@ -81,7 +88,8 @@ export function Loupe() {
     if (!current) { previews.clear(); return }
     let cancelled = false
     const neighbours = [nextUrl, previousUrl].filter((url) => url !== null)
-    previews.retain([current, ...neighbours])
+    const kept = lastShown.current?.url
+    previews.retain([current, ...neighbours, ...(kept ? [kept] : [])])
     previews.load(current)
       .then(() => {
         if (cancelled) return
@@ -97,7 +105,12 @@ export function Loupe() {
 
   if (!photo || !path || !current) return null
 
-  const full = previews.peek(current)
+  const ready = previews.peek(current)
+  if (ready) lastShown.current = { path, url: current, ...ready }
+  else if (lastShown.current?.path !== path) lastShown.current = null
+  // While an adjusted version decodes, keep showing the previous one rather than the thumbnail.
+  const full = ready ?? lastShown.current
+  const shownUrl = ready ? current : lastShown.current?.url ?? current
   const orientation = knownOrientation ?? (fileOrientation?.path === path ? fileOrientation.value : undefined)
   // The thumbnail is already upright. Keep it until both the full image and its orientation
   // are ready, so a fast decode cannot briefly display sensor-oriented pixels as landscape.
@@ -148,7 +161,7 @@ export function Loupe() {
   }
 
   const onPointerDown = (e: React.PointerEvent) => {
-    if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return
+    if (e.button !== 0 || (e.target as HTMLElement).closest("button, [data-adjust-panel]")) return
     // On iPad every pointer (finger, pencil, trackpad, the Simulator's mouse) taps rather than
     // zooming on press, and nothing is captured, so the next tap always reaches what it's on.
     if ((e.pointerType !== "mouse" || isIPad) && !zoom) {
@@ -233,7 +246,7 @@ export function Loupe() {
         <img
           ref={imgRef}
           key={showingFull ? "full" : "thumb"}
-          src={showingFull ? current : thumbUrl(path, photo.rotated)}
+          src={showingFull ? shownUrl : thumbUrl(path, photo.rotated, photo.adjust)}
           alt={photoFileName(photo, scope)}
           draggable={false}
           style={style}
@@ -248,6 +261,7 @@ export function Loupe() {
         >
           <X />
         </Button>
+        {adjusting && <AdjustPanel photo={photo} draft={draft} setDraft={setDraft} onClose={() => setAdjusting(false)} />}
       </div>
 
       <div className="flex h-10 shrink-0 items-center gap-3 border-t surface-bar px-3 text-xs whitespace-nowrap">
@@ -310,6 +324,22 @@ export function Loupe() {
             <Button
               variant="ghost"
               size="xs"
+              aria-pressed={adjusting}
+              className={cn("text-muted-foreground", adjusting && "bg-(--workspace-photos)/15 text-(--workspace-photos) hover:bg-(--workspace-photos)/25 hover:text-(--workspace-photos)")}
+              onClick={() => setAdjusting(!adjusting)}
+            >
+              <SlidersHorizontal data-icon="inline-start" />
+              <span className="hidden @[640px]/loupe:inline">Adjust</span>
+              {isAdjusted(photo.adjust) && <span className="size-1.5 rounded-full bg-(--workspace-photos)" aria-label="(adjusted)" />}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Exposure, contrast and tone, saved where Lightroom reads them</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="xs"
               aria-pressed={autoAdvance}
               aria-label="Auto-advance"
               className={cn("text-muted-foreground", autoAdvance && "bg-(--workspace-photos)/15 text-(--workspace-photos) hover:bg-(--workspace-photos)/25 hover:text-(--workspace-photos)")}
@@ -339,6 +369,72 @@ export function Loupe() {
           </TooltipContent>
         </Tooltip>
       </div>
+    </div>
+  )
+}
+
+const SLIDERS: { key: keyof Adjust; label: string; min: number; max: number; step: number }[] = [
+  { key: "exposure", label: "Exposure", min: -5, max: 5, step: 0.05 },
+  { key: "contrast", label: "Contrast", min: -100, max: 100, step: 1 },
+  { key: "highlights", label: "Highlights", min: -100, max: 100, step: 1 },
+  { key: "shadows", label: "Shadows", min: -100, max: 100, step: 1 },
+  { key: "whites", label: "Whites", min: -100, max: 100, step: 1 },
+  { key: "blacks", label: "Blacks", min: -100, max: 100, step: 1 },
+]
+
+/** Tonal adjustments for the photo in the loupe. Each slider saves when it's let go; double-click
+ *  a name to reset it. Written to Camera Raw's own XMP fields, so Lightroom shows the same settings. */
+function AdjustPanel({ photo, draft, setDraft, onClose }: { photo: Photo; draft: Adjust | null; setDraft: (a: Adjust | null) => void; onClose: () => void }) {
+  const setAdjust = useStore((s) => s.setAdjust)
+  const values = draft ?? { ...NO_ADJUST, ...photo.adjust }
+  const save = (next: Adjust) => {
+    setAdjust(next, [photo.id])
+    setDraft(null)
+  }
+  const shown = (key: keyof Adjust, v: number) => (key === "exposure" ? `${v > 0 ? "+" : ""}${v.toFixed(2)}` : `${v > 0 ? "+" : ""}${v}`)
+  return (
+    <div
+      data-adjust-panel
+      className="absolute bottom-3 left-3 z-10 flex w-64 cursor-default flex-col gap-3 rounded-lg border bg-popover/95 p-3 text-popover-foreground shadow-lg backdrop-blur"
+      onPointerDown={(e) => e.stopPropagation()}
+      onWheel={(e) => e.stopPropagation()}
+    >
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-medium">Adjust</span>
+        <span className="flex items-center gap-1">
+          <Button variant="ghost" size="xs" disabled={!isAdjusted(values)} onClick={() => save({ ...NO_ADJUST })}>
+            Reset
+          </Button>
+          <Button variant="ghost" size="icon-xs" aria-label="Close adjustments" onClick={onClose}>
+            <X />
+          </Button>
+        </span>
+      </div>
+      {SLIDERS.map((s) => (
+        <div key={s.key} className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between text-xs">
+            <button
+              type="button"
+              className="text-muted-foreground hover:text-foreground"
+              title="Double-click to reset"
+              onDoubleClick={() => save({ ...values, [s.key]: 0 })}
+            >
+              {s.label}
+            </button>
+            <span className="tabular-nums">{shown(s.key, values[s.key])}</span>
+          </div>
+          <Slider
+            aria-label={s.label}
+            min={s.min}
+            max={s.max}
+            step={s.step}
+            value={[values[s.key]]}
+            onValueChange={([v]) => setDraft({ ...values, [s.key]: v })}
+            onValueCommit={([v]) => save({ ...values, [s.key]: v })}
+          />
+        </div>
+      ))}
+      <p className="text-[11px] leading-snug text-muted-foreground">Saved in the photo’s XMP, where Lightroom reads it. The original is never changed.</p>
     </div>
   )
 }

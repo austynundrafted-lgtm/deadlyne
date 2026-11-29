@@ -11,7 +11,7 @@ export default defineConfig(() => ({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: [
-      ...(process.env.VITE_APP_CHANNEL === "mac-app-store" ? [{ find: "@/lib/updates", replacement: path.resolve(import.meta.dirname, "./src/lib/updates.store.ts") }] : []),
+      ...(["mac-app-store", "ipad-app-store"].includes(process.env.VITE_APP_CHANNEL ?? "") ? [{ find: "@/lib/updates", replacement: path.resolve(import.meta.dirname, "./src/lib/updates.store.ts") }] : []),
       { find: "@", replacement: path.resolve(import.meta.dirname, "./src") },
     ],
   },

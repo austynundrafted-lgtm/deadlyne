@@ -15,13 +15,16 @@ import {
   photoFileName,
   renamePhotos as renameFiles,
   rotatePhotos as rotateFiles,
+  saveAdjustments,
   saveCaptions,
   saveCulling,
+  NO_ADJUST,
   scanFolder,
   splitKeywords,
   transferPhotos,
   trashPhotos,
   type CaptionField,
+  type Adjust,
   type Captions,
   type Culling,
   type FileScope,
@@ -36,7 +39,7 @@ import { noteRecentShoot } from "@/lib/recents"
 import { DEFAULT_COPYRIGHT, getSetting, pref, setPref, setSetting, type Profile } from "@/lib/settings"
 import { expandVariables } from "@/lib/variables"
 import { photoKey, useViewing } from "@/lib/viewing"
-import { DEFAULT_SORT, saveSort, savedSort, sortPhotos, type SortOrder } from "@/lib/sort"
+import { DEFAULT_SORT, saveSort, savedSort, sortPhotos, savedManualOrder, saveManualOrder, sortPhotoKey, type SortOrder } from "@/lib/sort"
 import { confirm } from "@/lib/prompts"
 import { plural, trashAction, trashName } from "@/lib/format"
 
@@ -56,6 +59,9 @@ interface State {
   origin: LibrarySection
   folderTab: FolderTab
   folder: string | null
+  shootTabs: ShootTab[]
+  activeShoot: string | null
+  openingShoot: boolean
   subfolders: SubFolder[]
   documents: FolderDoc[]
   /** The document shown in the inspector. */
@@ -71,6 +77,7 @@ interface State {
   fileScope: FileScope
   /** The contact sheet's order, remembered per shoot. */
   sort: SortOrder
+  manualOrder: string[]
   /** Show unviewed only. The viewed set is snapshotted when it's turned on, so photos don't vanish while you look. */
   unviewedOnly: boolean
   unviewedSnapshot: Set<string> | null
@@ -81,6 +88,8 @@ interface State {
   anchor: string | null
   focus: string | null
   loupe: boolean
+  /** Two photo IDs in comparison order; focus identifies the active pane. */
+  comparison: [string, string] | null
   /** The loupe at 100%: the point of the photo at the center of the view (0–1 each way), or null to fit. */
   zoom: { x: number; y: number } | null
   /** In the loupe, go to the next photo after tagging, rating or labeling (⇧⌘A, like the Mac app). */
@@ -95,6 +104,7 @@ interface State {
   jpegMode: JpegMode
   profile: Profile | null
   captionClipboard: Captions | null
+  adjustClipboard: Adjust | null
   /** Shown while a copy/move/trash runs. */
   busy: string | null
   /** Bumped to ask the caption panel to focus the Caption field. */
@@ -105,6 +115,8 @@ interface State {
   setFolderTab: (tab: FolderTab) => void
   /** `select`: a file in the folder (RAW or JPG) whose photo should be in focus, instead of the first frame. */
   openFolder: (path: string, opts?: { origin?: LibrarySection; tab?: FolderTab; select?: string }) => Promise<void>
+  switchShoot: (path: string) => void
+  closeShoot: (path: string) => void
   /** Re-reads the open folder's subfolders and documents (after adding files, a new folder…). */
   refreshContents: () => Promise<void>
   selectDoc: (path: string | null) => void
@@ -112,6 +124,7 @@ interface State {
   showResume: (id: string) => void
   setFilter: (f: Partial<Pick<State, "tagFilter" | "minRating" | "labelFilter" | "search" | "fileScope">>) => void
   setSort: (order: SortOrder) => void
+  reorderPhoto: (id: string, target: string, after?: boolean) => void
   clearFilters: () => void
   click: (id: string, opts: { shift?: boolean; toggle?: boolean }) => void
   selectAll: () => void
@@ -119,6 +132,8 @@ interface State {
   selectTagged: () => void
   move: (delta: number, extend?: boolean) => void
   setLoupe: (open: boolean) => void
+  startComparison: () => void
+  focusComparison: (id: string) => void
   setZoom: (zoom: { x: number; y: number } | null) => void
   setAutoAdvance: (on: boolean) => void
   setThumbSize: (n: number) => void
@@ -134,6 +149,10 @@ interface State {
   commitCaption: (field: CaptionField, value: string, removedKeywords: string[], ids: string[]) => void
   copyCaptions: () => void
   pasteCaptions: () => void
+  /** Sets tonal adjustments on the targets (or `ids`) and saves them. */
+  setAdjust: (adjust: Adjust, ids?: string[]) => void
+  copyAdjust: () => void
+  pasteAdjust: () => void
   /** Photographer, Credit and Copyright from the profile. False when there's no profile yet. */
   fillCredits: () => boolean
   transfer: (photos: Photo[], destination: string, moveFiles: boolean) => Promise<void>
@@ -144,13 +163,23 @@ interface State {
   trash: (photos: Photo[]) => Promise<void>
 }
 
+type ShootSnapshot = Pick<State, "folder" | "folderTab" | "origin" | "subfolders" | "documents" | "selectedDoc" | "photos" | "detailsReady" | "tagFilter" | "minRating" | "labelFilter" | "search" | "fileScope" | "sort" | "manualOrder" | "unviewedOnly" | "unviewedSnapshot" | "resumeMarker" | "selected" | "anchor" | "focus" | "loupe" | "comparison" | "zoom" | "pristine">
+type ShootTab = { path: string; snapshot: ShootSnapshot }
+function snapshot(s: State): ShootSnapshot {
+  const { folder, folderTab, origin, subfolders, documents, selectedDoc, photos, detailsReady, tagFilter, minRating, labelFilter, search, fileScope, sort, manualOrder, unviewedOnly, unviewedSnapshot, resumeMarker, selected, anchor, focus, loupe, comparison, zoom, pristine } = s
+  return { folder, folderTab, origin, subfolders, documents, selectedDoc, photos, detailsReady, tagFilter, minRating, labelFilter, search, fileScope, sort, manualOrder, unviewedOnly, unviewedSnapshot, resumeMarker, selected, anchor, focus, loupe, comparison, zoom, pristine }
+}
+function saveActiveTab(s: State): ShootTab[] {
+  return s.shootTabs.map((tab) => tab.path === s.activeShoot ? { ...tab, snapshot: snapshot(s) } : tab)
+}
+
 export const THUMB_MIN = 140
 export const THUMB_MAX = 420
 
-type FilterState = Pick<State, "photos" | "tagFilter" | "minRating" | "labelFilter" | "search" | "fileScope" | "unviewedSnapshot" | "sort">
+type FilterState = Pick<State, "photos" | "tagFilter" | "minRating" | "labelFilter" | "search" | "fileScope" | "unviewedSnapshot" | "sort"> & Partial<Pick<State, "manualOrder">>
 
 export function visiblePhotos(s: FilterState): Photo[] {
-  return sortPhotos(filteredPhotos(s), s.sort)
+  return sortPhotos(filteredPhotos(s), s.sort, s.manualOrder)
 }
 
 function filteredPhotos(s: FilterState): Photo[] {
@@ -173,10 +202,10 @@ export function useVisiblePhotos(): Photo[] {
   const f = useStore(
     useShallow((s) => ({
       photos: s.photos, tagFilter: s.tagFilter, minRating: s.minRating, labelFilter: s.labelFilter, search: s.search, fileScope: s.fileScope,
-      unviewedSnapshot: s.unviewedSnapshot, sort: s.sort,
+      unviewedSnapshot: s.unviewedSnapshot, sort: s.sort, manualOrder: s.manualOrder,
     })),
   )
-  return useMemo(() => visiblePhotos(f), [f.photos, f.tagFilter, f.minRating, f.labelFilter, f.search, f.fileScope, f.unviewedSnapshot, f.sort]) // eslint-disable-line react-hooks/exhaustive-deps
+  return useMemo(() => visiblePhotos(f), [f.photos, f.tagFilter, f.minRating, f.labelFilter, f.search, f.fileScope, f.unviewedSnapshot, f.sort, f.manualOrder]) // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 function matchesSearch(p: Photo, q: string, scope: FileScope) {
@@ -240,6 +269,9 @@ export const useStore = create<State>((set, get) => ({
   origin: { kind: "all" },
   folderTab: "photos",
   folder: null,
+  shootTabs: [],
+  activeShoot: null,
+  openingShoot: false,
   subfolders: [],
   documents: [],
   selectedDoc: null,
@@ -252,6 +284,7 @@ export const useStore = create<State>((set, get) => ({
   search: "",
   fileScope: pref<FileScope>("fileScope", "both"),
   sort: DEFAULT_SORT,
+  manualOrder: [],
   unviewedOnly: false,
   unviewedSnapshot: null,
   resumeMarker: null,
@@ -259,6 +292,7 @@ export const useStore = create<State>((set, get) => ({
   anchor: null,
   focus: null,
   loupe: false,
+  comparison: null,
   zoom: null,
   autoAdvance: pref("autoAdvance", false),
   pristine: true,
@@ -268,20 +302,34 @@ export const useStore = create<State>((set, get) => ({
   jpegMode: "xmpAndIim",
   profile: null,
   captionClipboard: null,
+  adjustClipboard: null,
   busy: null,
   captionFocusRequest: 0,
 
-  setWorkspace: (workspace) => set({ workspace, loupe: workspace === "photos" ? get().loupe : false }),
+  setWorkspace: (workspace) => set({ workspace, loupe: workspace === "photos" ? get().loupe : false, comparison: workspace === "photos" ? get().comparison : null }),
 
-  showSection: (section) => set({ workspace: "photos", librarySection: section, loupe: false, zoom: null }),
-  setFolderTab: (folderTab) => set({ folderTab, librarySection: null, loupe: folderTab === "photos" ? get().loupe : false, selectedDoc: null }),
+  showSection: (section) => set({ workspace: "photos", librarySection: section, loupe: false, comparison: null, zoom: null }),
+  setFolderTab: (folderTab) => set({ folderTab, librarySection: null, loupe: folderTab === "photos" ? get().loupe : false, comparison: folderTab === "photos" ? get().comparison : null, selectedDoc: null }),
 
   openFolder: async (path, opts) => {
+    const current = get()
+    if (current.openingShoot) return
+    const existing = current.shootTabs.find((tab) => samePath(tab.path, path))
+    if (existing && (existing.path !== current.activeShoot || current.librarySection)) {
+      get().switchShoot(existing.path)
+      if (opts?.select && get().activeShoot === existing.path) {
+        const photo = get().photos.find((p) => p.id === opts.select || p.raw === opts.select || p.jpeg === opts.select)
+        if (photo) get().click(photo.id, {})
+      }
+      return
+    }
+    if (current.busy && !samePath(current.folder ?? "", path)) return
     const gen = ++openGeneration
     try { if (!await authorizeFolder(path) || gen !== openGeneration) return }
     catch (error) { toast.error("Couldn’t open the folder", { description: String(error) }); return }
     const reopening = !!get().folder && samePath(get().folder!, path)
-    set({ loading: true, workspace: "photos", loupe: false, librarySection: null, ...(opts?.origin ? { origin: opts.origin } : {}) })
+    const previous = get()
+    set({ shootTabs: saveActiveTab(get()), openingShoot: true, loading: true, workspace: "photos", loupe: false, comparison: null, librarySection: null, ...(opts?.origin ? { origin: opts.origin } : {}) })
     try {
       const { folder, photos: entries } = await scanFolder(path)
       if (gen !== openGeneration) return
@@ -290,7 +338,9 @@ export const useStore = create<State>((set, get) => ({
       // must not hide a freshly ingested card's JPGs. Reloading the same shoot keeps the view.
       const fileScope: FileScope = reopening ? get().fileScope : "both"
       if (!reopening && get().fileScope !== "both") setPref("fileScope", "both")
-      const filters = { tagFilter: "all" as const, minRating: 0, labelFilter: null, search: "", unviewedOnly: false, unviewedSnapshot: null, sort: savedSort(folder), fileScope }
+      const filters = reopening
+        ? { tagFilter: previous.tagFilter, minRating: previous.minRating, labelFilter: previous.labelFilter, search: previous.search, unviewedOnly: previous.unviewedOnly, unviewedSnapshot: previous.unviewedSnapshot, sort: previous.sort, manualOrder: previous.manualOrder, fileScope }
+        : { tagFilter: "all" as const, minRating: 0, labelFilter: null, search: "", unviewedOnly: false, unviewedSnapshot: null, sort: savedSort(folder), manualOrder: savedManualOrder(folder), fileScope }
       const revision = ++contentsRevision
       const contents = readContents(folder)
       const initialTab = opts?.tab ?? (reopening ? get().folderTab : null)
@@ -298,14 +348,17 @@ export const useStore = create<State>((set, get) => ({
       if (gen !== openGeneration) return
       const visible = visiblePhotos({ ...filters, photos })
       const wanted = opts?.select ? visible.find((p) => p.id === opts.select || p.raw === opts.select || p.jpeg === opts.select)?.id : null
-      const first = wanted ?? visible[0]?.id ?? null
+      const selected = reopening ? new Set(photos.filter((p) => previous.selected.has(p.id)).map((p) => p.id)) : new Set<string>()
+      const first = wanted ?? (reopening && photos.some((p) => p.id === previous.focus) ? previous.focus : null) ?? visible[0]?.id ?? null
+      if (wanted || !selected.size) { selected.clear(); if (first) selected.add(first) }
       const viewing = useViewing.getState().load(folder)
       set({
         folder, photos, loading: false, detailsReady: !photos.length,
-        selected: new Set(first ? [first] : []), anchor: first, focus: first, pristine: !wanted,
+        selected, anchor: reopening && previous.anchor && selected.has(previous.anchor) ? previous.anchor : first, focus: first, pristine: reopening ? false : !wanted,
         ...filters, ...initialContents, resumeMarker: null, selectedDoc: null,
         folderTab: initialTab ?? (initialContents.subfolders.length ? "folders" : "photos"),
       })
+      set((s) => ({ activeShoot: folder, shootTabs: s.shootTabs.some((tab) => samePath(tab.path, folder)) ? s.shootTabs.map((tab) => samePath(tab.path, folder) ? { path: folder, snapshot: snapshot(s) } : tab) : [...s.shootTabs, { path: folder, snapshot: snapshot(s) }] }))
       noteRecentShoot(folder, photos.length)
       useLibrary.getState().noteOpened(folder)
 
@@ -333,6 +386,7 @@ export const useStore = create<State>((set, get) => ({
             // The camera lock comes from the file, whatever was culled while details loaded.
             ...(untouched ? details.culling : { locked: details.culling.locked }),
             captions: p.captions === initial.captions ? details.captions : p.captions,
+            adjust: p.adjust === initial.adjust ? details.adjust : p.adjust,
           }
         })
         loaded.sort((a, b) => (a.meta?.captured ?? "").localeCompare(b.meta?.captured ?? ""))
@@ -347,6 +401,40 @@ export const useStore = create<State>((set, get) => ({
       toast.error("Couldn’t open that folder", { description: String(e) })
       // If it has gone missing, the library says so (and offers to locate it) from now on.
       void useLibrary.getState().refreshStats([path])
+    } finally {
+      if (gen === openGeneration) set({ openingShoot: false })
+    }
+  },
+
+  switchShoot: (path) => {
+    const s = get()
+    if (s.openingShoot || s.busy) return
+    const tab = s.shootTabs.find((t) => t.path === path)
+    if (!tab) return
+    if (s.activeShoot === path) { set({ workspace: "photos", librarySection: null }); return }
+    ++openGeneration
+    ++contentsRevision
+    const tabs = saveActiveTab(s)
+    // Set viewing first so observers cannot record the new photo against the old folder.
+    void useViewing.getState().load(path)
+    set({ ...tab.snapshot, shootTabs: tabs, activeShoot: path, workspace: "photos", librarySection: null, loading: false })
+  },
+
+  closeShoot: (path) => {
+    const s = get()
+    if (s.openingShoot || s.busy) return
+    const index = s.shootTabs.findIndex((t) => t.path === path)
+    if (index < 0) return
+    const tabs = s.shootTabs.filter((t) => t.path !== path)
+    if (path !== s.activeShoot) { set({ shootTabs: tabs }); return }
+    ++openGeneration
+    ++contentsRevision
+    const next = tabs[Math.min(index, tabs.length - 1)]
+    if (next) {
+      void useViewing.getState().load(next.path)
+      set({ ...next.snapshot, shootTabs: tabs, activeShoot: next.path, workspace: "photos", librarySection: null, loading: false })
+    } else {
+      set({ shootTabs: [], activeShoot: null, folder: null, photos: [], selected: new Set(), focus: null, anchor: null, loupe: false, comparison: null, workspace: "photos", librarySection: { kind: "all" } })
     }
   },
 
@@ -372,7 +460,7 @@ export const useStore = create<State>((set, get) => ({
   showResume: (id) => {
     clearTimeout(resumeTimer)
     set({
-      workspace: "photos", librarySection: null, folderTab: "photos", loupe: false, zoom: null,
+      workspace: "photos", librarySection: null, folderTab: "photos", loupe: false, comparison: null, zoom: null,
       selected: new Set([id]), anchor: id, focus: id, pristine: false, resumeMarker: id,
     })
     resumeTimer = setTimeout(() => set({ resumeMarker: null }), 6000)
@@ -382,6 +470,23 @@ export const useStore = create<State>((set, get) => ({
     const folder = get().folder
     if (folder) saveSort(folder, sort)
     set({ sort })
+  },
+
+  reorderPhoto: (id, target, after = false) => {
+    const s = get()
+    if (!s.folder || id === target) return
+    const ordered = sortPhotos(s.photos, s.sort, s.manualOrder)
+    const from = ordered.find((p) => p.id === id)
+    const to = ordered.find((p) => p.id === target)
+    if (!from || !to) return
+    const keys = ordered.filter((p) => p.id !== id).map(sortPhotoKey)
+    const index = keys.indexOf(sortPhotoKey(to))
+    if (index < 0) return
+    keys.splice(index + (after ? 1 : 0), 0, sortPhotoKey(from))
+    const sort: SortOrder = { key: "manual", reverse: false }
+    saveManualOrder(s.folder, keys)
+    saveSort(s.folder, sort)
+    set({ manualOrder: keys, sort })
   },
 
   setFilter: (f) => {
@@ -430,7 +535,18 @@ export const useStore = create<State>((set, get) => ({
     const list = visiblePhotos(s)
     if (!list.length) return
     const i = Math.max(0, list.findIndex((p) => p.id === s.focus))
-    const next = list[Math.min(list.length - 1, Math.max(0, i + delta))].id
+    let target = Math.min(list.length - 1, Math.max(0, i + delta))
+    if (s.comparison) {
+      const other = s.comparison.find((id) => id !== s.focus)
+      if (list[target].id === other) target += delta > 0 ? 1 : -1
+      if (target < 0 || target >= list.length) return
+    }
+    const next = list[target].id
+    if (s.comparison && s.focus) {
+      const comparison = s.comparison.map((id) => id === s.focus ? next : id) as [string, string]
+      set({ comparison, selected: new Set([next]), anchor: next, focus: next, zoom: null })
+      return
+    }
     if (extend && s.anchor) {
       get().click(next, { shift: true })
     } else {
@@ -438,7 +554,19 @@ export const useStore = create<State>((set, get) => ({
     }
   },
 
-  setLoupe: (loupe) => set((s) => ({ loupe: loupe && !!s.focus, zoom: null })),
+  setLoupe: (loupe) => set((s) => ({ loupe: loupe && !!s.focus, comparison: null, zoom: null })),
+  startComparison: () => {
+    const s = get()
+    const list = visiblePhotos(s)
+    if (list.length < 2) return
+    const chosen = list.filter((p) => s.selected.has(p.id))
+    const first = chosen[0] ?? list.find((p) => p.id === s.focus) ?? list[0]
+    const i = list.findIndex((p) => p.id === first.id)
+    const second = chosen[1] ?? list[i + 1] ?? list[i - 1]
+    if (!second) return
+    set({ loupe: true, comparison: [first.id, second.id], focus: second.id, selected: new Set([second.id]), anchor: second.id, zoom: null, pristine: false })
+  },
+  focusComparison: (id) => set((s) => s.comparison?.includes(id) ? { focus: id, selected: new Set([id]), anchor: id } : {}),
   setZoom: (zoom) => set((s) => ({ zoom: s.loupe ? zoom : null })),
   setAutoAdvance: (autoAdvance) => {
     setPref("autoAdvance", autoAdvance)
@@ -469,9 +597,13 @@ export const useStore = create<State>((set, get) => ({
     const shown = new Set(visiblePhotos(get()).map((p) => p.id))
     const gone = !shown.has(before.focus)
     if (i < 0 || (!gone && !get().autoAdvance)) return
-    const next = list.slice(i + 1).find((p) => shown.has(p.id)) ?? (gone ? list.slice(0, i).reverse().find((p) => shown.has(p.id)) : undefined)
-    if (next) set({ selected: new Set([next.id]), anchor: next.id, focus: next.id, zoom: null })
-    else if (gone) set({ loupe: false, zoom: null })
+    const other = before.comparison?.find((id) => id !== before.focus)
+    const available = (p: Photo) => shown.has(p.id) && p.id !== other
+    const next = list.slice(i + 1).find(available) ?? (gone ? list.slice(0, i).reverse().find(available) : undefined)
+    if (next) set({ selected: new Set([next.id]), anchor: next.id, focus: next.id, zoom: null,
+      comparison: before.comparison ? before.comparison.map((id) => id === before.focus ? next.id : id) as [string, string] : null })
+    else if (gone && other && shown.has(other)) set({ comparison: null, focus: other, selected: new Set([other]), anchor: other, zoom: null })
+    else if (gone) set({ loupe: false, comparison: null, zoom: null })
   },
 
   // MARK: Captions
@@ -523,6 +655,28 @@ export const useStore = create<State>((set, get) => ({
     const changed = updatePhotos(get, set, ids, (p) => ({ ...p, captions: { ...clip, keywords: [...clip.keywords] } }))
     saveCaptions(changed, [...CAPTION_FIELDS], get().jpegMode).then((failed) => reportFailures(failed, "captions"))
     toast(`Pasted caption info onto ${changed.length} photo${changed.length === 1 ? "" : "s"}`)
+  },
+
+  setAdjust: (adjust, ids) => {
+    const targets = new Set(ids ?? targetPhotos(get()).map((p) => p.id))
+    if (!targets.size) return
+    const changed = updatePhotos(get, set, targets, (p) => ({ ...p, adjust: { ...adjust } }))
+    saveAdjustments(changed).then((failed) => reportFailures(failed, "adjustments"))
+  },
+
+  copyAdjust: () => {
+    const p = targetPhotos(get())[0]
+    if (!p) return
+    set({ adjustClipboard: { ...NO_ADJUST, ...p.adjust } })
+    toast(`Copied adjustments from ${photoFileName(p, get().fileScope)}`)
+  },
+
+  pasteAdjust: () => {
+    const clip = get().adjustClipboard
+    const ids = targetPhotos(get()).map((p) => p.id)
+    if (!clip || !ids.length) return
+    get().setAdjust(clip, ids)
+    toast(`Pasted adjustments onto ${ids.length} photo${ids.length === 1 ? "" : "s"}`)
   },
 
   fillCredits: () => {
@@ -607,7 +761,7 @@ export const useStore = create<State>((set, get) => ({
       destructive: true,
     })) return
     if (get().busy || get().folder !== folder) return
-    set({ busy: "Moving to the Trash…", loupe: false })
+    set({ busy: "Moving to the Trash…", loupe: false, comparison: null })
     try {
       const r = await trashPhotos(targets, fileScope)
       if (fileScope !== "both") {
@@ -659,7 +813,10 @@ export const useStore = create<State>((set, get) => ({
           return { ...p, id, name: fileName(id), raw: to(p.raw), jpeg: to(p.jpeg), sidecar: `${dir}${x.stem}.xmp` }
         })
         const re = (id: string | null) => (id ? newIds.get(id) ?? id : id)
-        return { photos, selected: new Set([...s.selected].map((id) => re(id)!)), anchor: re(s.anchor), focus: re(s.focus) }
+        const renamedKeys = new Map(s.photos.filter((p) => newIds.has(p.id)).map((p) => [sortPhotoKey(p), sortPhotoKey({ name: fileName(newIds.get(p.id)!) })]))
+        const manualOrder = s.manualOrder.map((key) => renamedKeys.get(key) ?? key)
+        saveManualOrder(folder, manualOrder)
+        return { photos, manualOrder, selected: new Set([...s.selected].map((id) => re(id)!)), anchor: re(s.anchor), focus: re(s.focus), comparison: s.comparison ? s.comparison.map((id) => re(id)!) as [string, string] : null }
       })
       // Rust moved the viewed marks to the new names: read them again.
       void useViewing.getState().load(folder)
@@ -692,18 +849,12 @@ export const useStore = create<State>((set, get) => ({
     try {
       const r = await rotateFiles(targets, clockwise)
       const turned = new Map(r.rotated.map((x) => [x.id, x]))
-      set((s) => ({
-        photos: s.photos.map((p) => {
-          const x = turned.get(p.id)
-          if (!x) return p
-          return {
-            ...p,
-            meta: p.meta && { ...p.meta, orientation: x.orientation },
-            jpegOrientation: x.jpegOrientation ?? p.jpegOrientation,
-            rotated: (p.rotated ?? 0) + 1,
-          }
-        }),
-      }))
+      const apply = (p: Photo) => {
+        const x = turned.get(p.id)
+        if (!x) return p
+        return { ...p, meta: p.meta && { ...p.meta, orientation: x.orientation }, jpegOrientation: x.jpegOrientation ?? p.jpegOrientation, rotated: (p.rotated ?? 0) + 1 }
+      }
+      set((s) => ({ photos: s.photos.map(apply), shootTabs: s.shootTabs.map((tab) => tab.path === s.activeShoot ? tab : { ...tab, snapshot: { ...tab.snapshot, photos: tab.snapshot.photos.map(apply) } }) }))
       if (r.errors.length) toast.error("Some photos couldn’t be rotated", { description: r.errors.slice(0, 4).join("\n") })
       if (!turned.size) return
       const ids = new Set(turned.keys())
@@ -711,7 +862,7 @@ export const useStore = create<State>((set, get) => ({
         id: "rotate",
         duration: UNDO_MS,
         description: "Saved in the XMP sidecar for RAWs and the orientation tag for JPGs. Pixels aren’t re-encoded.",
-        action: { label: "Undo", onClick: () => void get().rotate(!clockwise, get().photos.filter((p) => ids.has(p.id))) },
+        action: { label: "Undo", onClick: () => void get().rotate(!clockwise, targets.filter((p) => ids.has(p.id))) },
       })
     } catch (error) {
       toast.error("Couldn’t rotate the photos", { description: String(error) })

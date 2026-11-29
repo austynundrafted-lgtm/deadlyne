@@ -6,15 +6,20 @@ import { ChevronDown, FolderOpen, FolderOutput } from "lucide-react"
 import { toast } from "sonner"
 import { pickFolder } from "@/lib/platform"
 import { useShallow } from "zustand/react/shallow"
-import { formatBytes, openFiles } from "@/lib/api"
-import { cancelExport, EXPORT_FILES, exportItems, exportName, QUALITIES, RENAME_TOKENS, runExport, SIZES, useExport, type ExportFiles } from "@/lib/export"
+import { CAPTION_FIELDS, FIELD_LABELS, awaitCaptionWrites, captionValue, formatBytes, openFiles, saveCaptions, splitKeywords, type CaptionField, type Photo } from "@/lib/api"
+import { cancelExport, EXPORT_FILES, exportItems, exportName, missingRequiredFields, QUALITIES, RENAME_TOKENS, runExport, SIZES, useExport, type ExportFiles, type ExportPrefs, type ExportSummary } from "@/lib/export"
+import { expandCodes } from "@/lib/codes"
+import { expandVariables } from "@/lib/variables"
 import { plural } from "@/lib/format"
+import { sortPhotos } from "@/lib/sort"
 import { shootName } from "@/lib/shootName"
 import { CHOICE, cn, focusDefaultAction } from "@/lib/utils"
 import { targetPhotos, useStore } from "@/store"
 import { useUI } from "@/ui"
 import { Button } from "@/components/ui/button"
 import { WorkflowPresets } from "@/components/WorkflowPresets"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Textarea } from "@/components/ui/textarea"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
@@ -27,14 +32,19 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 /** The shoot folder's own name, e.g. "Boys_Varsity-Fairborn-vs-Tecumseh_082126". */
 const folderName = (folder: string) => folder.split(/[\\/]/).filter(Boolean).pop() ?? folder
 
+type PendingPhoto = { photo: Photo; saveFailed: boolean }
+type ExportJob = { pending: PendingPhoto[]; sequences: Map<string, number>; prefs: ExportPrefs; shoot: string; subfolder: string | null; summary: ExportSummary }
+
 export function ExportDialog() {
   const { open, exportWhich } = useUI(useShallow((s) => ({ open: s.export, exportWhich: s.exportWhich })))
   const { prefs, setPrefs, running, progress } = useExport()
-  const { photos, selected, focus, loupe, folder } = useStore(
-    useShallow((s) => ({ photos: s.photos, selected: s.selected, focus: s.focus, loupe: s.loupe, folder: s.folder })),
+  const { photos, selected, focus, loupe, folder, detailsReady, sort, manualOrder } = useStore(
+    useShallow((s) => ({ photos: s.photos, selected: s.selected, focus: s.focus, loupe: s.loupe, folder: s.folder, detailsReady: s.detailsReady, sort: s.sort, manualOrder: s.manualOrder })),
   )
   const [which, setWhich] = useState(exportWhich)
   const [subfolder, setSubfolder] = useState("")
+  const [job, setJob] = useState<ExportJob | null>(null)
+  const [working, setWorking] = useState(false)
 
   const shoot = folder ? folderName(folder) : "Export"
   useEffect(() => {
@@ -46,7 +56,7 @@ export function ExportDialog() {
 
   const tagged = useMemo(() => photos.filter((p) => p.tagged), [photos])
   const selection = useMemo(() => targetPhotos({ photos, selected, focus, loupe }), [photos, selected, focus, loupe])
-  const chosen = which === "tagged" ? tagged : selection
+  const chosen = useMemo(() => sortPhotos(which === "tagged" ? tagged : selection, sort, manualOrder), [which, tagged, selection, sort, manualOrder])
   const { files, missing } = useMemo(() => exportItems(chosen, prefs.files, null), [chosen, prefs.files])
   const kind = EXPORT_FILES.find((f) => f.value === prefs.files)!.label
   const example = useMemo(() => {
@@ -56,45 +66,73 @@ export function ExportDialog() {
   const sub = prefs.subfolderOn ? subfolder.trim() : ""
   const destinationName = prefs.destination ? folderName(prefs.destination) : null
   const sameFolder = !!folder && !!prefs.destination && !sub && prefs.destination.replace(/[\\/]+$/, "") === folder.replace(/[\\/]+$/, "")
-  const close = () => !running && useUI.getState().open("export", false)
+  const close = () => !running && !working && !job && useUI.getState().open("export", false)
 
   const pickDestination = async () => {
     const picked = await pickFolder("Export to…")
     if (picked) setPrefs({ destination: picked })
   }
 
+  const finish = (summary: ExportSummary, options: ExportPrefs, held = 0) => {
+    const where = folderName(summary.folder || options.destination || "destination")
+    const extras = [summary.resized ? `${summary.resized} resized` : "", summary.renamed.length ? `${summary.renamed.length} got a number added` : "", summary.files ? formatBytes(summary.bytes) : "", held ? `${plural(held, "photo")} still pending` : ""].filter(Boolean)
+    if (summary.errors.length) toast.error(summary.files ? `Exported ${plural(summary.files, "file")} to ${where}, with problems` : "Nothing was exported", { description: summary.errors.slice(0, 4).join("\n"), duration: Infinity })
+    else if (summary.cancelled || held) toast(`Stopped · ${plural(summary.files, "file")} exported to ${where}`, { description: extras.join(" · ") })
+    else toast.success(`Exported ${plural(summary.files, "file")} to ${where}`, { description: extras.join(" · "), action: options.openWhenDone ? undefined : { label: "Show", onClick: () => openFiles([summary.folder]) } })
+    if (summary.files && options.openWhenDone && !summary.cancelled && !held) void openFiles([summary.folder]).catch(() => {})
+    setJob(null)
+    useStore.setState({ busy: null })
+    useUI.getState().open("export", false)
+  }
+
   const start = async () => {
-    if (!files || running || sameFolder) return
+    if (!files || running || working || sameFolder || !detailsReady) return
     if (!prefs.destination) return pickDestination()
-    useStore.setState({ busy: `Exporting ${plural(chosen.length, "photo")}…` })
+    const options = { ...prefs, requiredFields: [...prefs.requiredFields] }
+    const sequences = new Map(chosen.map((p, i) => [p.id, i + 1]))
+    const eligible = chosen.filter((p) => exportItems([p], options.files, null).files > 0)
+    setWorking(true)
+    useStore.setState({ busy: `Exporting ${plural(eligible.length, "photo")}…` })
     try {
-      const s = await runExport({ photos: chosen, shoot, subfolder: sub || null }, prefs)
-      const where = folderName(s.folder)
-      const extras = [
-        s.resized ? `${s.resized} resized` : "",
-        s.renamed.length ? `${s.renamed.length} got a number added (${s.renamed[0][1]}${s.renamed.length > 1 ? "…" : ""})` : "",
-        formatBytes(s.bytes),
-      ].filter(Boolean)
-      if (s.errors.length) {
-        toast.error(s.files ? `Exported ${plural(s.files, "file")} to ${where}, with problems` : "Nothing was exported", {
-          description: s.errors.slice(0, 4).join("\n"),
-          duration: Infinity,
-        })
-      } else if (s.cancelled) {
-        toast(`Stopped · ${plural(s.files, "file")} exported to ${where}`)
-      } else {
-        toast.success(`Exported ${plural(s.files, "file")} to ${where}`, {
-          description: extras.join(" · "),
-          action: prefs.openWhenDone ? undefined : { label: "Show", onClick: () => openFiles([s.folder]) },
-        })
-      }
-      if (s.files && prefs.openWhenDone && !s.cancelled) openFiles([s.folder]).catch(() => {})
-      useUI.getState().open("export", false)
+      const failed = await awaitCaptionWrites(eligible)
+      const pending = eligible.filter((p) => failed.has(p.id) || missingRequiredFields(p, options.requiredFields).length).map((photo) => ({ photo, saveFailed: failed.has(photo.id) }))
+      const held = new Set(pending.map((p) => p.photo.id))
+      const valid = eligible.filter((p) => !held.has(p.id))
+      const empty: ExportSummary = { folder: options.destination!, files: 0, resized: 0, bytes: 0, renamed: [], errors: [], cancelled: false }
+      const summary = valid.length ? await runExport({ photos: valid, shoot, subfolder: sub || null, sequences, notifyUser: pending.length === 0 }, options) : empty
+      if (summary.cancelled || !pending.length) finish(summary, options, summary.cancelled ? pending.length : 0)
+      else setJob({ pending, sequences, prefs: options, shoot, subfolder: sub || null, summary })
     } catch (e) {
       toast.error("Couldn’t export", { description: String(e) })
-    } finally {
       useStore.setState({ busy: null })
-    }
+    } finally { setWorking(false) }
+  }
+
+  const retry = async (item: PendingPhoto, values: Partial<Record<CaptionField, string>>) => {
+    if (!job || working) return
+    setWorking(true)
+    try {
+      const captions = { ...item.photo.captions }
+      for (const field of job.prefs.requiredFields) {
+        const text = expandVariables(expandCodes(values[field] ?? captionValue(captions, field)), item.photo).trim()
+        if (field === "keywords") captions.keywords = splitKeywords(text)
+        else captions[field] = field === "countryCode" ? text.toUpperCase() : text
+      }
+      const photo = { ...item.photo, captions }
+      // Retry every caption field after a prior save failure; otherwise write only edited fields.
+      const fields = item.saveFailed ? [...CAPTION_FIELDS] : job.prefs.requiredFields
+      const failures = fields.length ? await saveCaptions([photo], fields, useStore.getState().jpegMode) : []
+      if (failures.length) { toast.error("Couldn’t save metadata", { description: failures.join("\n") }); setJob({ ...job, pending: job.pending.map((p) => p.photo.id === photo.id ? { photo, saveFailed: true } : p) }); return }
+      useStore.setState((s) => ({ photos: s.photos.map((p) => p.id === photo.id ? { ...p, captions } : p) }))
+      const missing = missingRequiredFields(photo, job.prefs.requiredFields)
+      if (missing.length) { setJob({ ...job, pending: job.pending.map((p) => p.photo.id === photo.id ? { photo, saveFailed: false } : p) }); toast.error(`Still required: ${missing.map((f) => FIELD_LABELS[f]).join(", ")}`); return }
+      const result = await runExport({ photos: [photo], shoot: job.shoot, subfolder: job.subfolder, sequences: job.sequences, notifyUser: false }, job.prefs)
+      const summary: ExportSummary = { folder: result.folder || job.summary.folder, files: job.summary.files + result.files, resized: job.summary.resized + result.resized, bytes: job.summary.bytes + result.bytes, renamed: [...job.summary.renamed, ...result.renamed], errors: [...job.summary.errors, ...result.errors], cancelled: result.cancelled }
+      const pending = job.pending.filter((p) => p.photo.id !== photo.id)
+      if (result.cancelled || !pending.length) finish(summary, job.prefs, result.cancelled ? pending.length : 0)
+      else setJob({ ...job, pending, summary })
+    } catch (e) { toast.error("Couldn’t complete this photo", { description: String(e) }) }
+    finally { setWorking(false) }
   }
 
   return (
@@ -102,15 +140,17 @@ export function ExportDialog() {
       <DialogContent
         className="max-h-dialog overflow-y-auto sm:max-w-md"
         onOpenAutoFocus={focusDefaultAction}
-        onEscapeKeyDown={(e) => running && e.preventDefault()}
-        onInteractOutside={(e) => running && e.preventDefault()}
+        onEscapeKeyDown={(e) => (running || working || !!job) && e.preventDefault()}
+        onInteractOutside={(e) => (running || working || !!job) && e.preventDefault()}
       >
         <DialogHeader>
           <DialogTitle>Export photos</DialogTitle>
           <DialogDescription>Copies for the client or the desk, captions included. The originals stay put.</DialogDescription>
         </DialogHeader>
 
-        {running ? (
+        {job && !running ? (
+          <PendingExport job={job} working={working} onRetry={retry} onFinish={() => finish(job.summary, job.prefs, job.pending.length)} />
+        ) : running || working ? (
           <div className="flex flex-col gap-3 py-2">
             <Progress aria-label="Export progress" value={progress?.filesTotal ? (progress.filesDone / progress.filesTotal) * 100 : null} className="h-1.5" />
             <p className="truncate text-sm text-muted-foreground tabular-nums">
@@ -221,6 +261,15 @@ export function ExportDialog() {
                 )}
               </Field>
 
+              <Collapsible className="flex flex-col gap-3">
+                <CollapsibleTrigger className="group flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
+                  Required metadata {prefs.requiredFields.length ? `(${prefs.requiredFields.length})` : "(none)"} <ChevronDown className="size-3.5 transition-transform group-data-[state=open]:rotate-180" />
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <p className="mb-3 text-xs text-muted-foreground">Photos missing a required field wait in a pending queue. Other photos export immediately.</p>
+                  <div className="grid grid-cols-2 gap-3">{CAPTION_FIELDS.map((field) => <label key={field} className="flex items-center gap-2 text-xs"><Checkbox checked={prefs.requiredFields.includes(field)} onCheckedChange={(checked) => setPrefs({ requiredFields: checked ? [...prefs.requiredFields, field] : prefs.requiredFields.filter((f) => f !== field) })} />{FIELD_LABELS[field]}</label>)}</div>
+                </CollapsibleContent>
+              </Collapsible>
               <Collapsible defaultOpen={prefs.renameOn} className="flex flex-col gap-3">
                 <CollapsibleTrigger className="group flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
                   Naming and options <ChevronDown className="size-3.5 transition-transform group-data-[state=open]:rotate-180" />
@@ -253,9 +302,9 @@ export function ExportDialog() {
               <Button type="button" variant="outline" onClick={close}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={!files || sameFolder}>
+              <Button type="submit" disabled={!files || sameFolder || !detailsReady}>
                 <FolderOutput data-icon="inline-start" />
-                {!files ? (which === "tagged" ? "No tagged photos" : "Nothing selected") : !prefs.destination ? "Choose a folder…" : `Export ${plural(files, "file")}`}
+                {!detailsReady ? "Loading metadata…" : !files ? (which === "tagged" ? "No tagged photos" : "Nothing selected") : !prefs.destination ? "Choose a folder…" : `Export ${plural(files, "file")}`}
               </Button>
             </DialogFooter>
           </form>
@@ -271,4 +320,28 @@ export function ExportDialog() {
       </DialogContent>
     </Dialog>
   )
+}
+
+function PendingExport({ job, working, onRetry, onFinish }: { job: ExportJob; working: boolean; onRetry: (item: PendingPhoto, values: Partial<Record<CaptionField, string>>) => void; onFinish: () => void }) {
+  const [active, setActive] = useState(job.pending[0]?.photo.id)
+  const item = job.pending.find((p) => p.photo.id === active) ?? job.pending[0]
+  const [values, setValues] = useState<Partial<Record<CaptionField, string>>>({})
+  useEffect(() => { setValues({}) }, [item?.photo.id])
+  if (!item) return null
+  const missing = missingRequiredFields(item.photo, job.prefs.requiredFields)
+  return <div className="flex flex-col gap-4 py-2">
+    <p className="text-sm text-muted-foreground">{plural(job.summary.files, "file")} delivered · {plural(job.pending.length, "photo")} pending. Fix its metadata and re-validate to deliver it.</p>
+    <label className="flex flex-col gap-1 text-xs font-medium">Pending photo
+      <select className="h-9 rounded-md border bg-background px-2 text-sm" value={item.photo.id} onChange={(e) => setActive(e.target.value)} disabled={working}>
+        {job.pending.map((p) => <option key={p.photo.id} value={p.photo.id}>{p.photo.name}</option>)}
+      </select>
+    </label>
+    {item.saveFailed && <p className="text-xs text-destructive">An earlier metadata save failed. Re-validation will retry saving it.</p>}
+    {missing.length > 0 && <p className="text-xs text-muted-foreground">Required: {missing.map((f) => FIELD_LABELS[f]).join(", ")}</p>}
+    {job.prefs.requiredFields.map((field) => <Field key={field}>
+      <FieldLabel htmlFor={`pending-${field}`}>{FIELD_LABELS[field]}</FieldLabel>
+      {field === "caption" || field === "instructions" || field === "usageTerms" ? <Textarea id={`pending-${field}`} value={values[field] ?? captionValue(item.photo.captions, field)} onChange={(e) => setValues({ ...values, [field]: e.target.value })} disabled={working} /> : <Input id={`pending-${field}`} value={values[field] ?? captionValue(item.photo.captions, field)} onChange={(e) => setValues({ ...values, [field]: e.target.value })} disabled={working} />}
+    </Field>)}
+    <DialogFooter><Button type="button" variant="outline" disabled={working} onClick={onFinish}>End with pending</Button><Button type="button" disabled={working} onClick={() => onRetry(item, values)}>{working ? "Saving…" : "Save and re-validate"}</Button></DialogFooter>
+  </div>
 }

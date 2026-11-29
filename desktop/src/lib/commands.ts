@@ -3,7 +3,7 @@
 // command checks for itself that it makes sense right now, because the menu can ask at any time.
 import { toast } from "sonner"
 import { LABELS, type Label } from "@/lib/api"
-import { askTrash, copyOrMove, openExport, openFolderDialog, openTargets, revealTarget } from "@/lib/actions"
+import { askTrash, copyOrMove, openExport, openFolderDialog, openTargets, revealTarget, sendToLightroom } from "@/lib/actions"
 import { newFolder } from "@/lib/folders"
 import { checkForUpdates } from "@/lib/updates"
 import { continueReviewing } from "@/lib/viewing"
@@ -105,6 +105,8 @@ export const commands: Record<string, () => void> = {
   },
   "edit-caption": onSheet((s) => s.focusCaption()),
   "copy-caption": onSheet((s) => s.copyCaptions()),
+  xmp: onSheet(() => useUI.getState().open("xmp")),
+  lightroom: () => void sendToLightroom("tagged"),
   "paste-caption": onSheet((s) => s.pasteCaptions()),
   "fill-credits": onSheet((s) => s.fillCredits() || useUI.getState().open("profile")),
   codes: workspace("codes"),
@@ -123,6 +125,14 @@ export const commands: Record<string, () => void> = {
   "scope:both": onSheet((s) => s.setFilter({ fileScope: "both" })),
   "scope:raw": onSheet((s) => s.setFilter({ fileScope: "raw" })),
   "scope:jpeg": onSheet((s) => s.setFilter({ fileScope: "jpeg" })),
+  "sort:manual": onSheet((s) => s.setSort({ key: "manual", reverse: false })),
+  "sort:captured": onSheet((s) => s.setSort({ key: "captured", reverse: false })),
+  "sort:name": onSheet((s) => s.setSort({ key: "name", reverse: false })),
+  "sort:rating": onSheet((s) => s.setSort({ key: "rating", reverse: false })),
+  "sort:label": onSheet((s) => s.setSort({ key: "label", reverse: false })),
+  "sort:tagged": onSheet((s) => s.setSort({ key: "tagged", reverse: false })),
+  "sort:forward": onSheet((s) => s.setSort({ ...s.sort, reverse: false })),
+  "sort:reverse": onSheet((s) => s.setSort({ ...s.sort, reverse: true })),
   "filter:all": onSheet((s) => s.setFilter({ tagFilter: "all" })),
   "filter:tagged": onSheet((s) => s.setFilter({ tagFilter: "tagged" })),
   "filter:untagged": onSheet((s) => s.setFilter({ tagFilter: "untagged" })),

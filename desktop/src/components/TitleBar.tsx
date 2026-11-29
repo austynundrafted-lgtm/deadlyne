@@ -25,7 +25,7 @@ import { Kbd } from "@/components/ui/kbd"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { askTrash, copyOrMove, openExport, openFolderDialog, openTargets, revealTarget } from "@/lib/actions"
+import { askTrash, copyOrMove, openExport, openFolderDialog, openTargets, revealTarget, sendToLightroom } from "@/lib/actions"
 import { commands } from "@/lib/commands"
 import { Input } from "@/components/ui/input"
 import { useUI } from "@/ui"
@@ -303,6 +303,12 @@ function PhotoActions() {
           Send tagged via FTP… <DropdownMenuShortcut>⇧{mod}U</DropdownMenuShortcut>
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => useUI.getState().openSend("selected")}>Send selected via FTP…</DropdownMenuItem>
+        {isMac && (
+          <>
+            <DropdownMenuItem onSelect={() => void sendToLightroom("tagged")}>Send tagged to Lightroom</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void sendToLightroom("selected")}>Send selected to Lightroom</DropdownMenuItem>
+          </>
+        )}
         <DropdownMenuItem onSelect={() => useUI.getState().open("ftpServers")}>FTP servers…</DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => s().copyCaptions()}>
@@ -314,6 +320,10 @@ function PhotoActions() {
         <DropdownMenuItem onSelect={() => s().fillCredits() || useUI.getState().open("profile")}>
           Fill credits from profile <DropdownMenuShortcut>⌥{mod}P</DropdownMenuShortcut>
         </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => s().copyAdjust()}>Copy adjustments</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => s().pasteAdjust()}>Paste adjustments</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => commands.xmp()}>XMP metadata…</DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={revealTarget}>
           {revealLabel} <DropdownMenuShortcut>⇧{mod}R</DropdownMenuShortcut>

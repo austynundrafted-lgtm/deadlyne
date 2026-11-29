@@ -44,6 +44,27 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
 pub struct Card {
     pub path: String,
     pub name: String,
+    /// The app may read it. A sandboxed store build sees a newly inserted card before the
+    /// photographer has allowed access to it.
+    pub granted: bool,
+}
+
+/// Where volumes are mounted, from the kernel's mount table. Unlike listing /Volumes this
+/// needs no file access, so the sandboxed store build can notice a card being inserted.
+#[cfg(all(target_os = "macos", feature = "mac-app-store"))]
+fn mounted_volumes() -> Vec<PathBuf> {
+    let mut mounts: *mut libc::statfs = std::ptr::null_mut();
+    // The table belongs to libc and is reused by the next call: copy the paths out now.
+    let count = unsafe { libc::getmntinfo(&mut mounts, libc::MNT_NOWAIT) };
+    if count <= 0 || mounts.is_null() {
+        return vec![];
+    }
+    unsafe { std::slice::from_raw_parts(mounts, count as usize) }
+        .iter()
+        .map(|m| unsafe { std::ffi::CStr::from_ptr(m.f_mntonname.as_ptr()) }.to_string_lossy().into_owned())
+        .filter(|p| p.starts_with("/Volumes/"))
+        .map(PathBuf::from)
+        .collect()
 }
 
 /// Mounted volumes that look like camera cards (they contain a DCIM folder).
@@ -51,11 +72,20 @@ pub struct Card {
 pub fn memory_cards() -> Vec<Card> {
     #[cfg(all(target_os = "macos", feature = "mac-app-store"))]
     {
-        return crate::mac_store::granted_roots().into_iter().filter_map(|path| {
+        let name = |root: &Path| root.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let mut cards: Vec<Card> = crate::mac_store::granted_roots().into_iter().filter_map(|path| {
             let root = Path::new(&path);
             let _access = crate::data::access(root).ok()?;
-            root.join("DCIM").is_dir().then(|| Card { name: root.file_name().unwrap_or_default().to_string_lossy().into_owned(), path: path.clone() })
+            root.join("DCIM").is_dir().then(|| Card { name: name(root), path: path.clone(), granted: true })
         }).collect();
+        // Cards not allowed yet: the sandbox still answers whether a DCIM folder exists.
+        for root in mounted_volumes() {
+            if cards.iter().any(|c| Path::new(&c.path) == root) || !root.join("DCIM").is_dir() {
+                continue;
+            }
+            cards.push(Card { name: name(&root), path: root.to_string_lossy().into_owned(), granted: false });
+        }
+        return cards;
     }
     #[cfg(not(all(target_os = "macos", feature = "mac-app-store")))]
     {
@@ -83,7 +113,7 @@ pub fn memory_cards() -> Vec<Card> {
         .filter(|r| r.join("DCIM").is_dir())
         .map(|r| {
             let name = r.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| r.to_string_lossy().trim_end_matches('\\').to_string());
-            Card { path: r.to_string_lossy().to_string(), name }
+            Card { path: r.to_string_lossy().to_string(), name, granted: true }
         })
         .collect()
     }

@@ -18,6 +18,7 @@ mod jpeg_meta;
 mod library;
 mod native;
 mod data;
+mod develop;
 mod legacy_import;
 mod store_bridge;
 #[cfg(all(target_os = "macos", feature = "mac-app-store"))]
@@ -63,7 +64,7 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("preview", |_ctx, request, responder| {
             images::serve(request, responder, images::Kind::Preview)
         })
-        .invoke_handler(tauri::generate_handler![folder::scan_folder, folder::load_details, images::preview_orientation, images::thumbs_wanted, rotate::rotate_photos, xmp::save_culling, captions::save_captions,
+        .invoke_handler(tauri::generate_handler![folder::scan_folder, folder::load_details, images::preview_orientation, images::thumbs_wanted, rotate::rotate_photos, xmp::save_culling, captions::save_captions, develop::save_adjustments, develop::read_metadata, develop::remove_metadata,
             codes::code_lists, codes::save_code_list, codes::create_code_list, codes::import_code_lists,
             codes::rename_code_list, codes::trash_code_list, codes::code_lists_folder,
             fileops::transfer_photos, fileops::rename_photos, fileops::trash_photos, fileops::reveal, fileops::open_files,
@@ -73,7 +74,7 @@ pub fn run() {
             library::viewing_load, library::viewing_mark, library::viewing_reset, library::viewing_transfer, library::viewing_relocate,
             library::folder_stats, library::folder_contents, library::docs_info, library::add_documents, library::move_documents,
             library::create_folder, library::rename_path, library::trash_path, library::quick_look,
-            native::take_opened_paths, native::menu_state, native::menu_recents,
+            native::take_opened_paths, native::start_dictation, native::open_in_lightroom, native::menu_state, native::menu_recents,
             store_bridge::store_pick, store_bridge::store_restore_access, store_bridge::store_authorize, store_bridge::store_import_data])
         .build(tauri::generate_context!())
         .expect("error while building Deadlyne");

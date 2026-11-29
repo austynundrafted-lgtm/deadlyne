@@ -15,6 +15,10 @@ From `desktop/`, use `npm ci` to restore the locked dependencies, `npm run app` 
 
 For iPad, `npm run build:ipad:sim` builds a standalone simulator app; `npm run ipad` restores the generated Xcode project and starts live development. Run the `deadlyne_iOS` scheme on an iPad simulator in Xcode and keep the terminal running for live development. The macOS bundle and iPad simulator build were rebuilt successfully on October 26, 2026.
 
+Scrolling far through thousands of photos no longer floods the disk: a thumbnail is only requested once its tile stays on screen for a moment, and the photos on screen and the open loupe are always made first.
+
+Mac and iPad are one App Store app: both use the bundle ID `app.deadlyne.desktop`, so one purchase covers both. `npm run build:ipad:store -- --team 9DBN5W48YV --build-number N` makes a signed iPad App Store `.ipa` the same way `npm run build:store` makes the Mac package; neither uploads anything.
+
 The Tauri Mac and iPad apps share account management: **Settings → Account → Delete Account** permanently removes the Supabase login and synced photographer profile after verifying the current password. Photos, sidecars, captions, rosters and local workflow settings remain. An internet connection is required; interrupted requests have a recoverable confirmation status. See the [deletion and retention guide](desktop/supabase/ACCOUNT_DELETION.md). The original Swift app below remains account-free.
 
 The desktop release-readiness pass adds safer copy/move/ingest writes and cleans up failed export files. Export names keep one extension, and RAW/JPG/sidecar groups share a collision number. Search has a clear button, Show all resets every photo filter, and wider toolbars label Export and Captions. Mac and Windows release builds now run the automated tests before packaging.
@@ -70,9 +74,13 @@ Measured on this Mac (M-series, 18 cores) with a 2,192-frame Canon R3 football s
 - **Contact sheet.** Thousands of thumbnails, warmed in the background in display order. Visible cells always load first.
 - **RAW+JPEG pairing.** `MCD_0001.CR3` and `MCD_0001.JPG` show as one photo and are copied, moved and trashed together.
 - **Loupe preview.** Space or Return opens it; ←/→ flip through photos. Neighbours are pre-decoded so the next frame is instant. Click or press `Z` for a 100% focus check, then drag to pan.
+- **Shoot tabs.** Open another shoot from the library or the + button to work across shoots. Each open tab keeps its own selection, filters and sort while the app is running. Close a tab with its ×.
+- **Export validation.** In Export, choose required metadata fields. Photos that pass export immediately; photos missing a field wait in the pending queue, where you can correct their metadata and re-validate without exporting finished photos again. Validated JPEG copies carry the checked captions. The pending queue stays open until completed or ended; it is not restored after quitting the app.
+- **Custom photo order.** Drag the handle on a photo to place it before or after another. The shoot remembers its custom order, even when you switch to another sort; right-click a photo for Move earlier or Move later. RAW + JPG pairs stay together.
+- **Compare photos.** Select two photos and press `C` or choose Compare; with one selected, Compare opens it beside its neighbor. Click a pane to make it active, then use arrows to change that photo or tag and rate it. `Z` zooms both to 100%, and dragging pans them together. Escape returns to the grid.
 - **Culling.** Tag, 0–5 star ratings and color labels, applied to every selected photo at once. **Auto-advance** (⇧⌘A) moves to the next frame after each rating.
 - **Adobe-compatible XMP sidecars.** `xmp:Rating` and `xmp:Label` are written to `BASENAME.xmp`, so Lightroom, Camera Raw, Bridge and Capture One pick them up. Existing sidecars are edited in place: Camera Raw develop settings are never touched.
-- **Filter and sort.** Show All, Tagged or Untagged; filter by minimum rating and by color label; sort by capture time (sub-second) or filename.
+- **Filter and sort.** Show All, Tagged or Untagged; filter by minimum rating and by color label; sort by capture time (sub-second), file name, rating, color label or tagged, in either direction, from the Sort button next to the folder tabs or **View → Sort By** on the Mac.
 - **Captions and keywords (⌘I).** An IPTC panel with Headline, Caption, Keywords, Event, Venue, City, State, Country, Photographer, Credit and Copyright. Edits apply to every selected photo (or the photo in the preview) and are saved when you leave a field.
   - RAW files get Adobe-standard IPTC in the `.xmp` sidecar, next to Lightroom's data and without touching it.
   - JPG files get the same fields **embedded in the file** with a lossless metadata rewrite, so the pixels stay byte-identical. Choose the format under **Captions in JPG files**:

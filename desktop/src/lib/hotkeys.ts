@@ -15,7 +15,7 @@ export function useHotkeys() {
 
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement
-      const typing = !!target.closest("input, textarea, select, [contenteditable=true]")
+      const typing = !!target.closest("input, textarea, select, [contenteditable=true], [role=slider]")
       if (target.closest("[role=menu], [role=dialog], [role=alertdialog], [role=listbox]")) return
       const s = useStore.getState()
       const cmd = e.metaKey || e.ctrlKey
@@ -76,6 +76,7 @@ export function useHotkeys() {
       if (cmd || e.altKey) return
 
       // Culling
+      if (key === "c" && !e.shiftKey) return run(e, () => s.comparison ? s.setLoupe(false) : s.startComparison())
       if (key === "t") return run(e, commands.tag)
       if (/^[0-5]$/.test(e.key)) return run(e, commands[`rate:${e.key}`])
       if (LABEL_KEYS[e.key]) return run(e, commands[LABEL_KEYS[e.key]])
@@ -105,7 +106,7 @@ export function useHotkeys() {
       if (e.key !== "Escape") return
       const handled = escapeHandled
       escapeHandled = false
-      if (handled || (e.target as HTMLElement).closest("input, textarea, [role=menu], [role=dialog]")) return
+      if (handled || (e.target as HTMLElement).closest("input, textarea, [role=slider], [role=menu], [role=dialog]")) return
       const s = useStore.getState()
       if (s.workspace === "photos" && s.zoom) run(e, () => s.setZoom(null))
       else if (s.workspace === "photos" && s.loupe) run(e, () => s.setLoupe(false))

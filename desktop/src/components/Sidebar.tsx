@@ -315,7 +315,7 @@ function Group({
         (dropId === "folders-root" && item.kind === "shoot" && !!useLibrary.getState().shoots.find((s) => samePath(s.path, item.path))?.archived)),
     drop: (item) => {
       if (item.kind === "collection") useLibrary.getState().moveCollection(item.id, null)
-      else useLibrary.getState().updateShoot(item.path, { archived: false })
+      else if (item.kind === "shoot") useLibrary.getState().updateShoot(item.path, { archived: false })
     },
   })
   return (
