@@ -264,7 +264,7 @@ export function Loupe() {
         {adjusting && <AdjustPanel photo={photo} draft={draft} setDraft={setDraft} onClose={() => setAdjusting(false)} />}
       </div>
 
-      <div className="flex h-10 shrink-0 items-center gap-3 border-t surface-bar px-3 text-xs whitespace-nowrap">
+      <div className="flex h-10 shrink-0 items-center gap-3 border-t surface-bar px-3 text-xs whitespace-nowrap ipad:h-14">
         <span className="shrink-0 whitespace-nowrap text-muted-foreground tabular-nums">
           {index + 1} / {list.length.toLocaleString()}
         </span>

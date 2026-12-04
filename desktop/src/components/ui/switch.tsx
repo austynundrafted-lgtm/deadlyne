@@ -15,7 +15,7 @@ function Switch({
       data-size={size}
       className={cn(
         // A track cut into the surface. Off it is dark; on it fills with the brand color, still shaded inside.
-        "peer group/switch relative inline-flex shrink-0 items-center rounded-full border border-cut bg-clip-padding shadow-well transition-[background-color,border-color,box-shadow] duration-normal outline-none after:absolute after:-inset-x-3 after:-inset-y-2 aria-invalid:border-destructive data-[size=default]:h-[18.4px] data-[size=default]:w-[32px] data-[size=sm]:h-[14px] data-[size=sm]:w-[24px] data-checked:border-[color-mix(in_oklab,var(--primary)_58%,black)] data-checked:bg-primary data-unchecked:bg-well data-disabled:cursor-not-allowed data-disabled:opacity-50",
+        "peer group/switch relative inline-flex shrink-0 items-center rounded-full border border-cut bg-clip-padding shadow-well transition-[background-color,border-color,box-shadow] duration-normal outline-none after:absolute after:-inset-x-3 after:-inset-y-2 ipad:after:-inset-y-4 aria-invalid:border-destructive data-[size=default]:h-[18.4px] data-[size=default]:w-[32px] data-[size=sm]:h-[14px] data-[size=sm]:w-[24px] data-checked:border-[color-mix(in_oklab,var(--primary)_58%,black)] data-checked:bg-primary data-unchecked:bg-well data-disabled:cursor-not-allowed data-disabled:opacity-50",
         className
       )}
       {...props}
