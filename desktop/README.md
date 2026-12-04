@@ -183,7 +183,7 @@ desktop/
     components/FolderIcon.tsx, ViewProgress.tsx, AddFilesDialog.tsx, Prompts.tsx
     components/ui/          shadcn/ui components (add more with `npx shadcn@latest add <name>`)
   src-tauri/                Rust
-    src/raw.rs              embedded-JPEG extraction: CR3, RAF, TIFF-based RAWs (CR2/NEF/ARW/DNG…)
+    src/raw.rs              embedded-JPEG extraction: CR3, RAF, Olympus/OM System ORF, TIFF-based RAWs (CR2/NEF/ARW/DNG…)
     src/exif.rs             minimal TIFF/EXIF reader (orientation, time, camera, lens, exposure)
     src/folder.rs           scan + pair folders, parallel metadata/sidecar load
     src/xmp.rs              XMP sidecars: culling + IPTC captions (port of XMPSidecar.swift)
