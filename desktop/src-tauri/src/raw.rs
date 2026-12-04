@@ -5,7 +5,8 @@
 //! 24–60 MP of sensor data, we parse the container, seek straight to a JPEG and read only it.
 //!
 //! Supported containers: Canon CR3 (ISO base media), Fujifilm RAF, and TIFF-based RAWs
-//! (CR2, NEF, ARW, DNG, ORF, RW2, PEF, SRW, 3FR, IIQ, ERF…). Plain JPEG files are passed through.
+//! (CR2, NEF, ARW, DNG, RW2, PEF, SRW, 3FR, IIQ, ERF…), including Olympus and OM System ORF, whose
+//! JPEGs are listed in the MakerNote. Plain JPEG files are passed through.
 
 use std::fs::File;
 use std::path::Path;
@@ -381,6 +382,7 @@ fn tiff_candidates(r: &Reader) -> Vec<Candidate> {
                 0x0202 => jpg_len = scalar,
                 0x002E if typ == 7 => out.push(Candidate::new(scalar as u64, count as usize)), // Panasonic RW2
                 0x8769 => queue.push(scalar as u64), // EXIF IFD
+                0x927C if count >= 16 => out.extend(olympus_candidates(r, scalar as u64, le)), // MakerNote
                 0x014A => {
                     // SubIFDs
                     if count == 1 {
@@ -408,6 +410,69 @@ fn tiff_candidates(r: &Reader) -> Vec<Candidate> {
         }
     }
     out
+}
+
+// MARK: Olympus / OM System ORF
+
+/// An ORF's TIFF directories describe only the sensor data; its JPEGs are listed in the MakerNote.
+/// Any other maker's note is ignored.
+fn olympus_candidates(r: &Reader, note: u64, tiff_le: bool) -> Vec<Candidate> {
+    let Some(h) = r.read_exact(note, 16) else { return vec![] };
+    // Each generation puts the directory after its own signature. The newer two count offsets
+    // from the start of the note and carry their own byte order; the oldest shares the file's.
+    let (ifd, base, le) = if h.starts_with(b"OM SYSTEM\0") {
+        (note + 16, note, h[12] == 0x49)
+    } else if h.starts_with(b"OLYMPUS\0") {
+        (note + 12, note, h[8] == 0x49)
+    } else if h.starts_with(b"OLYMP\0") {
+        (note + 8, 0, tiff_le)
+    } else {
+        return vec![];
+    };
+
+    let mut out = vec![];
+    let mut settings = None;
+    let (mut start, mut length) = ([0u32; 2], [0u32; 2]);
+    for (tag, count, value) in note_entries(r, ifd, le) {
+        match tag {
+            0x0081 | 0x0100 => out.push(Candidate::new(base + value as u64, count as usize)), // preview / thumbnail data
+            0x0088 => start[0] = value,
+            0x0089 => length[0] = value,
+            0x1036 => start[1] = value,
+            0x1037 => length[1] = value,
+            0x2020 => settings = Some(base + value as u64), // CameraSettings directory
+            _ => {}
+        }
+    }
+    let mut pairs = vec![(start[0], length[0]), (start[1], length[1])];
+    if let Some(settings) = settings {
+        let (mut start, mut length) = (0, 0);
+        for (tag, _, value) in note_entries(r, settings, le) {
+            match tag {
+                0x0101 => start = value,
+                0x0102 => length = value,
+                _ => {}
+            }
+        }
+        pairs.push((start, length));
+    }
+    for (start, length) in pairs {
+        if start > 0 && length > 0 {
+            out.push(Candidate::new(base + start as u64, length as usize));
+        }
+    }
+    out
+}
+
+/// (tag, count, value or offset) of every entry in a MakerNote directory.
+fn note_entries(r: &Reader, ifd: u64, le: bool) -> Vec<(u32, u32, u32)> {
+    let Some(cb) = r.read_exact(ifd, 2) else { return vec![] };
+    let n = u16_at(&cb, 0, le) as usize;
+    if n == 0 || n >= 1000 {
+        return vec![];
+    }
+    let Some(e) = r.read_exact(ifd + 2, n * 12) else { return vec![] };
+    e.chunks_exact(12).map(|e| (u16_at(e, 0, le), u32_at(e, 4, le), u32_at(e, 8, le))).collect()
 }
 
 // MARK: JPEG validation
@@ -447,4 +512,108 @@ fn probe(r: &Reader, c: Candidate) -> Option<Candidate> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn jpeg(w: u32, h: u32) -> Vec<u8> {
+        let img = image::RgbImage::from_fn(w, h, |x, y| image::Rgb([(x * 7) as u8, (y * 5) as u8, (x ^ y) as u8]));
+        let mut out = vec![];
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 80).encode_image(&img).unwrap();
+        out
+    }
+
+    /// (tag, type, count, value) entries as a directory with no successor.
+    fn ifd(le: bool, entries: &[(u16, u16, u32, u32)]) -> Vec<u8> {
+        let w16 = |v: u16| if le { v.to_le_bytes() } else { v.to_be_bytes() };
+        let w32 = |v: u32| if le { v.to_le_bytes() } else { v.to_be_bytes() };
+        let mut out = w16(entries.len() as u16).to_vec();
+        for &(tag, typ, count, value) in entries {
+            out.extend(w16(tag));
+            out.extend(w16(typ));
+            out.extend(w32(count));
+            out.extend(w32(value));
+        }
+        out.extend(w32(0));
+        out
+    }
+
+    /// An ORF laid out the way the cameras do it: sensor strip in IFD0, EXIF IFD, then a
+    /// MakerNote holding the thumbnail and a CameraSettings directory that points at the preview.
+    fn orf(magic: &[u8; 4], signature: &[u8], relative: bool, thumb: &[u8], preview: &[u8]) -> Vec<u8> {
+        let le = magic[0] == b'I';
+        let w32 = |v: u32| if le { v.to_le_bytes() } else { v.to_be_bytes() };
+        let (exif_at, note_at) = (8 + 2 + 4 * 12 + 4, 8 + 2 + 4 * 12 + 4 + 2 + 12 + 4);
+        let base = if relative { 0 } else { note_at };
+        let settings_at = signature.len() as u32 + 2 + 2 * 12 + 4;
+        let thumb_at = settings_at + 2 + 3 * 12 + 4;
+        let preview_at = thumb_at + thumb.len() as u32;
+        let end = note_at + preview_at + preview.len() as u32;
+        // Type 13 (IFD) in the newer notes, an undefined block in the oldest.
+        let settings = if relative { (0x2020, 13, 1, base + settings_at) } else { (0x2020, 7, 42, base + settings_at) };
+
+        let mut out = magic.to_vec();
+        out.extend(w32(8));
+        out.extend(ifd(le, &[(0x0103, 4, 1, 1), (0x0111, 4, 1, end), (0x0117, 4, 1, 64), (0x8769, 4, 1, exif_at)]));
+        out.extend(ifd(le, &[(0x927C, 7, end - note_at, note_at)]));
+        out.extend(signature);
+        out.extend(ifd(le, &[(0x0100, 7, thumb.len() as u32, base + thumb_at), settings]));
+        out.extend(ifd(le, &[(0x0100, 4, 1, 1), (0x0101, 4, 1, base + preview_at), (0x0102, 4, 1, preview.len() as u32)]));
+        out.extend(thumb);
+        out.extend(preview);
+        out.extend([0x5A; 64]); // sensor data
+        out
+    }
+
+    fn scratch(name: &str, bytes: &[u8]) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!("deadlyne-raw-{}-{name}", std::process::id()));
+        std::fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    #[test]
+    fn orf_previews_come_from_every_generation_of_makernote() {
+        let (thumb, preview) = (jpeg(160, 120), jpeg(1600, 1200));
+        let cases: [(&str, &[u8; 4], &[u8], bool); 4] = [
+            ("om-system.ORF", b"IIRO", b"OM SYSTEM\0\0\0II\x04\0", true),
+            ("olympus.ORF", b"IIRS", b"OLYMPUS\0II\x03\0", true),
+            ("olympus-be.ORF", b"MMOR", b"OLYMPUS\0MM\0\x03", true),
+            ("olymp.ORF", b"IIRO", b"OLYMP\0\x01\0", false),
+        ];
+        for (name, magic, signature, relative) in cases {
+            let path = scratch(name, &orf(magic, signature, relative, &thumb, &preview));
+            assert_eq!(extract(&path, PreviewKind::Full).as_ref(), Some(&preview), "{name}: full preview");
+            assert_eq!(extract(&path, PreviewKind::Thumbnail).as_ref(), Some(&preview), "{name}: grid thumbnail");
+            assert_eq!(extract_tiny(&path).as_ref(), Some(&thumb), "{name}: quick thumbnail");
+            std::fs::remove_file(path).unwrap();
+        }
+    }
+
+    #[test]
+    fn other_makernotes_and_damaged_orfs_give_no_preview() {
+        let (thumb, preview) = (jpeg(160, 120), jpeg(400, 300));
+        let path = scratch("nikon.NEF", &orf(b"IIRO", b"Nikon\0\x02\x10\0\0II", true, &thumb, &preview));
+        assert!(extract(&path, PreviewKind::Full).is_none());
+        std::fs::remove_file(path).unwrap();
+
+        let whole = orf(b"IIRO", b"OM SYSTEM\0\0\0II\x04\0", true, &thumb, &preview);
+        let first_jpeg = whole.len() - 64 - preview.len() - thumb.len();
+        let path = scratch("cut.ORF", &whole);
+        for end in 0..first_jpeg {
+            std::fs::write(&path, &whole[..end]).unwrap();
+            assert!(extract(&path, PreviewKind::Full).is_none(), "cut at {end}");
+        }
+        // Every byte of the directories scrambled in turn: never a panic, never a non-JPEG.
+        for i in 0..first_jpeg {
+            let mut bad = whole.clone();
+            bad[i] ^= 0xFF;
+            std::fs::write(&path, &bad).unwrap();
+            if let Some(j) = extract(&path, PreviewKind::Full) {
+                assert_eq!(&j[..2], &[0xFF, 0xD8], "byte {i}");
+            }
+        }
+        std::fs::remove_file(path).unwrap();
+    }
 }

@@ -46,7 +46,7 @@ Every RAW file already contains JPEGs that the camera rendered when you pressed 
 
 Lightroom demosaics 24 MP of sensor data for each frame. A fast browser reads the file's index, seeks straight to the JPEG it needs, and hands it to the hardware JPEG decoder. Deadlyne does the same thing:
 
-- **`PreviewExtractor`** parses CR3 (ISO-BMFF boxes), TIFF-based RAWs (CR2, NEF, ARW, DNG, ORF, RW2, PEF, SRW…: IFD chains, SubIFDs, EXIF IFD) and Fuji RAF headers. It reads only the header bytes plus the chosen JPEG using `pread`, and never maps the whole 30–60 MB file.
+- **`PreviewExtractor`** parses CR3 (ISO-BMFF boxes), TIFF-based RAWs (CR2, NEF, ARW, DNG, RW2, PEF, SRW…: IFD chains, SubIFDs, EXIF IFD) and Fuji RAF headers. The desktop app also reads Olympus and OM System ORF, whose JPEGs are listed in the MakerNote. It reads only the header bytes plus the chosen JPEG using `pread`, and never maps the whole 30–60 MB file.
 - Candidates are validated by their JPEG SOF marker. Lossless JPEG (SOF3), which CR2 and DNG use for raw sensor data, is rejected.
 - **Thumbnails** decode the ~1600px embedded preview with DCT scaling. **Previews** decode the full JPEG with 1/2 subsampling. **100% zoom** decodes it at full resolution.
 - The RAW's EXIF orientation is applied, because embedded previews are stored in sensor orientation.
