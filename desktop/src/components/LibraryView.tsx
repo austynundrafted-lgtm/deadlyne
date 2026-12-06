@@ -140,7 +140,7 @@ export function LibraryView({ section }: { section: LibrarySection }) {
 
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col">
-      <header className="flex h-10 shrink-0 items-center gap-2 border-b px-4">
+      <header className="flex h-10 shrink-0 items-center gap-2 border-b px-4 ipad:h-14">
         <h2 className="min-w-0 truncate text-sm font-semibold">{title}</h2>
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{plural(shootCount, "shoot")}</span>
         <div className="flex-1" />
@@ -485,7 +485,7 @@ function ListRow({ item, stats, selected, current, onSelect, onOpen, collectionI
       onFocus={onSelect}
       onDoubleClick={onOpen}
       className={cn(
-        "group/card grid h-10 w-full items-center gap-3 rounded-md px-2 text-left text-control outline-none transition-[background-color] duration-fast",
+        "group/card grid h-10 w-full items-center gap-3 rounded-md px-2 text-left text-control outline-none transition-[background-color] duration-fast ipad:h-11",
         "hover:bg-surface-hover focus-inset",
         selected && "bg-accent hover:bg-accent",
         dnd.over && "bg-primary/12",

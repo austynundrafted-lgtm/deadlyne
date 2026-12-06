@@ -41,6 +41,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 const GAP = 8
 const PAD = 12
 const FOOTER = 30
+/** iPad: the stars get a row of their own under the name, tall enough to tap (Stars' h-11). */
+const STAR_ROW = 44
 /** How long a tile must stay on screen before it asks for its image. Flying through a big shoot
  *  mounts and drops thousands of tiles; without this pause each one queued disk reads that a
  *  card reader or hard drive then spent on photos already scrolled past. */
@@ -114,7 +116,7 @@ function ShootTabs() {
       const title = shootName(baseName(tab.path)).title
       const chosen = tab.path === active && !section
       return <div key={tab.path} className={cn("flex max-w-56 min-w-0 shrink-0 items-center rounded-t-md border border-b-0", isIPad ? "h-11" : "h-9", chosen ? "bg-background text-foreground" : "border-transparent text-muted-foreground hover:bg-accent/50")}>
-        <button type="button" role="tab" aria-selected={chosen} title={tab.path} disabled={opening || !!busy} onClick={() => useStore.getState().switchShoot(tab.path)} className="min-w-0 truncate px-3 text-xs font-medium">{title}</button>
+        <button type="button" role="tab" aria-selected={chosen} title={tab.path} disabled={opening || !!busy} onClick={() => useStore.getState().switchShoot(tab.path)} className="min-w-0 truncate px-3 text-xs font-medium ipad:min-h-11">{title}</button>
         <Button variant="ghost" size={isIPad ? "icon-lg" : "icon-xs"} disabled={opening || !!busy} aria-label={`Close ${title} tab`} onClick={() => useStore.getState().closeShoot(tab.path)}><X /></Button>
       </div>
     })}
@@ -143,7 +145,7 @@ function Grid() {
   // Cells stretch so each row fills the width exactly: no ragged gap on the right.
   const columns = Math.max(1, Math.floor((width - PAD * 2 + GAP) / (thumbSize + GAP)))
   const cellWidth = width > 0 ? (width - PAD * 2 - GAP * (columns - 1)) / columns : thumbSize
-  const rowHeight = Math.round(cellWidth * (2 / 3)) + FOOTER + GAP
+  const rowHeight = Math.round(cellWidth * (2 / 3)) + FOOTER + (isIPad ? STAR_ROW : 0) + GAP
   const rows = Math.ceil(list.length / columns)
 
   useEffect(() => useStore.getState().setColumns(columns), [columns])
@@ -463,7 +465,7 @@ const PhotoCard = memo(function PhotoCard({ photo: p, width, selected, focused, 
             onError={() => setFailedSrc(src)}
           />
         )}
-        <Button variant="secondary" size={isIPad ? "icon-lg" : "icon-xs"} aria-label={`Drag ${name} to change custom order`} title="Drag to change the custom order" className={cn("absolute top-2 right-2 z-10 touch-none cursor-grab opacity-0 group-hover/card:opacity-100 focus:opacity-100 pointer-coarse:opacity-100 active:cursor-grabbing", isIPad && "opacity-100")} onPointerDown={(e) => { e.stopPropagation(); if (folder) dragSource(() => ({ kind: "photo", id: p.id, folder, label: name }), true)(e) }}><GripVertical /></Button>
+        <Button variant="secondary" size={isIPad ? "icon-lg" : "icon-xs"} aria-label={`Drag ${name} to change custom order`} title="Drag to change the custom order" className={cn("absolute top-2 right-2 z-10 touch-none cursor-grab opacity-0 group-hover/card:opacity-100 focus:opacity-100 pointer-coarse:opacity-100 active:cursor-grabbing", isIPad && "opacity-100 ipad:min-h-0 ipad:min-w-0 ipad:after:absolute ipad:after:-inset-1")} onPointerDown={(e) => { e.stopPropagation(); if (folder) dragSource(() => ({ kind: "photo", id: p.id, folder, label: name }), true)(e) }}><GripVertical /></Button>
         {resume && <ResumeMarker />}
         {/* Tagged: a white check on the photo. Untagged: an empty ring while pointing at it. */}
         <Button
@@ -473,7 +475,7 @@ const PhotoCard = memo(function PhotoCard({ photo: p, width, selected, focused, 
           aria-label={p.tagged ? "Untag" : "Tag"}
           aria-pressed={p.tagged}
           className={cn(
-            "absolute top-2 left-2 size-[22px] rounded-full shadow-raised",
+            "absolute top-2 left-2 size-[22px] rounded-full shadow-raised ipad:size-7 ipad:min-h-0 ipad:min-w-0 ipad:after:absolute ipad:after:-inset-2",
             p.tagged
               ? "bg-foreground text-background hover:bg-foreground/85 hover:text-background"
               : "border-[1.5px] border-white/80 bg-black/35 text-transparent opacity-0 group-hover/card:opacity-100 hover:bg-black/50 hover:text-white/80 focus-visible:opacity-100 pointer-coarse:opacity-100",
@@ -504,10 +506,13 @@ const PhotoCard = memo(function PhotoCard({ photo: p, width, selected, focused, 
         )}
         {width > 260 && <span className="text-micro text-muted-foreground">{kind}</span>}
         {/* Less is more: stars show once rated, or while pointing at the photo. */}
-        <div className={cn(p.rating === 0 && !selected && "opacity-0 group-hover/card:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100")}>
-          <Stars rating={p.rating} onRate={onRate} />
-        </div>
+        {!isIPad && (
+          <div className={cn(p.rating === 0 && !selected && "opacity-0 group-hover/card:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100")}>
+            <Stars rating={p.rating} onRate={onRate} />
+          </div>
+        )}
       </div>
+      {isIPad && <Stars rating={p.rating} onRate={onRate} touch />}
     </div>
   )
 })
@@ -526,22 +531,26 @@ function ResumeMarker() {
   )
 }
 
-function Stars({ rating, onRate }: { rating: number; onRate: (n: number) => void }) {
+/** `touch`: iPad's row of stars, each one 44pt (narrowing to 28pt on the smallest tiles). */
+function Stars({ rating, onRate, touch }: { rating: number; onRate: (n: number) => void; touch?: boolean }) {
   return (
-    <div className="flex" onPointerDown={(e) => e.stopPropagation()}>
+    <div className={cn("flex", touch && "h-11 shrink-0")} onPointerDown={(e) => e.stopPropagation()}>
       {[1, 2, 3, 4, 5].map((n) => (
         <Button
           key={n}
           variant="ghost"
           size="icon-xs"
           static
-          className="relative size-4 rounded-none p-0 after:absolute after:inset-x-0 after:-inset-y-1.5 hover:bg-transparent"
+          className={cn(
+            "relative rounded-none p-0 hover:bg-transparent",
+            touch ? "h-full w-11 shrink ipad:min-w-0" : "size-4 after:absolute after:inset-x-0 after:-inset-y-1.5",
+          )}
           aria-label={`${n} star${n > 1 ? "s" : ""}`}
           aria-pressed={rating === n}
           onClick={() => onRate(n)}
         >
           <Star
-            className={cn("size-3", n <= rating ? "fill-foreground text-foreground" : "text-muted-foreground group-hover/button:text-foreground")}
+            className={cn(touch ? "size-4" : "size-3", n <= rating ? "fill-foreground text-foreground" : "text-muted-foreground group-hover/button:text-foreground")}
           />
         </Button>
       ))}
@@ -579,7 +588,7 @@ function StatusBar() {
         : ""
 
   return (
-    <footer className="flex h-7 shrink-0 items-center gap-4 border-t surface-bar px-3 text-xs text-muted-foreground">
+    <footer className="flex h-7 shrink-0 items-center gap-4 border-t surface-bar px-3 text-xs text-muted-foreground ipad:h-11">
       <span className="min-w-0 flex-1 truncate">{left}</span>
       {unviewedOnly && (
         <span className="flex shrink-0 items-center gap-1 rounded-full bg-primary/15 py-0.5 pr-0.5 pl-2 text-caption text-foreground shadow-[inset_0_0_0_1px_var(--focus-soft)]">

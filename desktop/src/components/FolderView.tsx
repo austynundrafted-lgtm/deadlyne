@@ -102,10 +102,10 @@ export function FolderBar() {
   ]
 
   return (
-    <div className="@container/bar flex h-10 shrink-0 items-center gap-2 border-b bg-background px-3">
+    <div className="@container/bar flex h-10 shrink-0 items-center gap-2 border-b bg-background px-3 ipad:h-14">
       <nav aria-label="Folder path" className="flex min-w-0 flex-1 items-center gap-0.5 text-control">
         <button
-          className="shrink-0 rounded-sm px-1 text-muted-foreground outline-none hover:text-foreground"
+          className="shrink-0 rounded-sm px-1 text-muted-foreground outline-none hover:text-foreground ipad:min-h-11"
           onClick={() => useStore.getState().showSection(origin)}
         >
           {sectionLabel(origin)}
@@ -122,7 +122,7 @@ export function FolderBar() {
                 </span>
               ) : (
                 <button
-                  className="truncate rounded-sm px-1 text-muted-foreground outline-none hover:text-foreground"
+                  className="truncate rounded-sm px-1 text-muted-foreground outline-none hover:text-foreground ipad:min-h-11"
                   title={p}
                   onClick={() => useStore.getState().openFolder(p)}
                 >
@@ -454,7 +454,7 @@ export function DocumentsView() {
               role="row"
               aria-selected={selected}
               className={cn(
-                "grid h-10 w-full items-center gap-3 rounded-md px-2 text-left text-control outline-none transition-[background-color] duration-fast hover:bg-surface-hover focus-inset",
+                "grid h-10 w-full items-center gap-3 rounded-md px-2 text-left text-control outline-none transition-[background-color] duration-fast hover:bg-surface-hover focus-inset ipad:h-11",
                 selected && "bg-accent hover:bg-accent",
               )}
               style={{ gridTemplateColumns: DOC_COLUMNS }}
@@ -541,7 +541,7 @@ export function DocumentInspector() {
   ]
   return (
     <aside className="flex h-full shrink-0 flex-col border-l bg-panel" style={{ width: INSPECTOR_WIDTH }} aria-label="Document details">
-      <div className="flex h-12 shrink-0 items-center gap-1 border-b pr-2 pl-4">
+      <div className="flex h-12 shrink-0 items-center gap-1 border-b pr-2 pl-4 ipad:h-14">
         <div className="min-w-0 flex-1">
           <div className="text-sm font-semibold">Document</div>
           <div className="truncate text-xs text-muted-foreground">{doc.name}</div>

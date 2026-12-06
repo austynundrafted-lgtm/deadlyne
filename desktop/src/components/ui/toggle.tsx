@@ -6,7 +6,7 @@ import { Toggle as TogglePrimitive } from "radix-ui"
 const toggleVariants = cva(
   // Off: quiet text that gives a little when held. On: a raised segment; set a tone on it
   // (tone-photos, tone-codes) to light it in a workspace color. Its size never changes.
-  "group/toggle inline-flex items-center justify-center gap-1 rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap text-muted-foreground transition-[color,background-color,border-color,box-shadow] duration-fast outline-none hover:text-foreground not-chosen:hover:bg-surface-hover not-chosen:active:bg-surface-inset not-chosen:active:shadow-pressed disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive chosen:border-cut chosen:bg-control-surface chosen:text-[color:var(--tone,var(--foreground))] chosen:sheen-segment chosen:shadow-raised [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/toggle inline-flex items-center ipad:min-h-11 ipad:min-w-11 justify-center gap-1 rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap text-muted-foreground transition-[color,background-color,border-color,box-shadow] duration-fast outline-none hover:text-foreground not-chosen:hover:bg-surface-hover not-chosen:active:bg-surface-inset not-chosen:active:shadow-pressed disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive chosen:border-cut chosen:bg-control-surface chosen:text-[color:var(--tone,var(--foreground))] chosen:sheen-segment chosen:shadow-raised [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {

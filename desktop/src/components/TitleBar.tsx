@@ -48,7 +48,7 @@ export function TitleBar() {
   return (
     <header
       data-tauri-drag-region
-      className={cn("flex h-titlebar shrink-0 items-center gap-3 border-b surface-bar pr-3 pl-(--titlebar-inset)", isMac && "mac-titlebar")}
+      className={cn("flex h-titlebar shrink-0 items-center gap-3 border-b surface-bar pr-3 pl-(--titlebar-inset) ipad:h-14", isMac && "mac-titlebar")}
     >
       <img src={logo} alt="" className="pointer-events-none size-6" draggable={false} />
 
@@ -231,7 +231,7 @@ function PhotoSearch({ placeholder }: { placeholder: string }) {
           } else if (e.key === "Enter") e.currentTarget.blur()
         }}
         placeholder={`${placeholder}  ${mod}F`}
-        className="h-7 pr-7 pl-7 text-sm"
+        className={cn("h-7 pr-7 pl-7 text-sm", search && "ipad:pr-11")}
         aria-label={placeholder === "Search" ? "Search file names, captions and keywords" : placeholder}
       />
       {search && (
@@ -239,7 +239,7 @@ function PhotoSearch({ placeholder }: { placeholder: string }) {
           variant="ghost"
           size="icon-xs"
           static
-          className="absolute top-1/2 right-0.5 size-6 -translate-y-1/2"
+          className="absolute top-1/2 right-0.5 size-6 -translate-y-1/2 ipad:right-0"
           aria-label="Clear search"
           onClick={() => {
             setFilter({ search: "" })

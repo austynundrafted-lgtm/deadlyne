@@ -3,6 +3,9 @@
 @import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
+/* iPad only: touch sizes, Apple's 44pt minimum for anything tapped. lib/format.ts sets the class.
+   Like dark, it outranks a plain utility, so a compact class passed to a control stays Mac-only. */
+@custom-variant ipad (&:is(.ipad *));
 /* The chosen segment of a segmented control or tab strip. A tooltip wrapped around a segment
    overwrites its data-state, so the ARIA state counts too. */
 @custom-variant chosen {
@@ -215,6 +218,8 @@
 
 /* Leave room for macOS traffic lights without duplicating pixel values in components. */
 .mac-titlebar { --titlebar-inset: calc(var(--spacing) * 23); }
+/* iPad's title bar is taller for its 44pt controls (TitleBar's ipad:h-14); the sidebar flyout fits below it. */
+.ipad { --spacing-titlebar: 3.5rem; }
 
 /* Keyboard focus on anything you press (buttons, tabs, rows, switches): one crisp ring, clear of
    the control's own edge. It never shows for a click. Kept outside layers so outline-none on a
@@ -269,7 +274,7 @@
 @utility tone-home { --tone: var(--workspace-home); }
 @utility tone-photos { --tone: var(--workspace-photos); }
 @utility tone-codes { --tone: var(--workspace-codes); }
-@utility max-h-dialog { max-height: calc(100dvh - 2 * var(--spacing-dialog-gutter)); }
+@utility max-h-dialog { max-height: calc(100dvh - 2 * var(--spacing-dialog-gutter) - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
 @utility max-w-dialog { max-width: calc(100vw - 2 * var(--spacing-dialog-gutter)); }
 /* The narrow-window library flyout hangs just under the title bar and stops just short of the window's bottom edge. */
 @utility h-flyout { height: calc(100dvh - var(--spacing-titlebar) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--spacing) * 3); }

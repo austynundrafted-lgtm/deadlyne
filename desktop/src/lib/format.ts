@@ -3,6 +3,8 @@ import type { Meta } from "./api"
 const ua = navigator.userAgent
 /** Deadlyne for iPad. iPadOS's web view says it's a Mac, so touch is what gives it away. */
 export const isIPad = /iPad/.test(ua) || (ua.includes("Mac") && navigator.maxTouchPoints > 1)
+// The theme's `ipad:` variant (index.css) gives controls their touch size from this class.
+if (isIPad) document.documentElement.classList.add("ipad")
 /** Desktop macOS (not iPad). */
 export const isMac = ua.includes("Mac") && !isIPad
 const appleKeys = isMac || isIPad
