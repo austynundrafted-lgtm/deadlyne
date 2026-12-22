@@ -83,6 +83,8 @@ interface IngestState {
   known: string[] | null
   /** A card the dialog should select when it opens (the one just inserted). */
   requested: string | null
+  /** Cards ingested since they went in, so Home stops offering them. */
+  ingested: string[]
   prefs: IngestPrefs
   setPrefs: (p: Partial<IngestPrefs>) => void
   refreshCards: () => Promise<void>
@@ -96,6 +98,7 @@ export const useIngest = create<IngestState>((set, get) => ({
   cards: [],
   known: null,
   requested: null,
+  ingested: [],
   prefs: DEFAULT_PREFS,
   setPrefs: (p) => {
     const prefs = { ...get().prefs, ...p }
@@ -104,15 +107,20 @@ export const useIngest = create<IngestState>((set, get) => ({
   },
   refreshCards: async () => {
     const cards = await memoryCards()
-    const { known } = get()
+    const { known, ingested } = get()
     if (JSON.stringify(cards) !== JSON.stringify(get().cards)) set({ cards })
     set({ known: cards.map((c) => c.path) })
+    const stillIn = ingested.filter((path) => cards.some((c) => c.path === path))
+    if (stillIn.length < ingested.length) set({ ingested: stillIn })
     if (known) for (const card of cards.filter((c) => !known.includes(c.path))) cardInserted(card)
   },
 }))
 
+/** Cards in the reader still to ingest. None while an ingest runs, which Home shows instead. */
+export const cardsWaiting = (s: IngestState) => (s.running ? [] : s.cards.filter((c) => !s.ingested.includes(c.path)))
+
 /** Opens the Ingest window with `card` selected. */
-function openIngestFor(card: Card) {
+export function openIngestFor(card: Card) {
   useIngest.setState({ requested: card.path })
   useUI.getState().open("ingest")
 }
@@ -203,7 +211,11 @@ export async function initIngest() {
   await listen<IngestProgress>("ingest-progress", (e) => useIngest.setState({ progress: e.payload, started: useIngest.getState().started ?? Date.now() }))
   await listen<IngestSummary>("ingest-done", (e) => {
     const s = e.payload
-    useIngest.setState({ running: false, progress: null, started: null, source: null })
+    const { source, ingested } = useIngest.getState()
+    useIngest.setState({
+      running: false, progress: null, started: null, source: null,
+      ingested: source && !s.cancelled && !s.errors.length ? [...ingested, source] : ingested,
+    })
     useUI.getState().open("ingest", false)
     const size = formatBytes(s.bytes)
     const message = `${s.cancelled ? "Stopped" : "Ingest done"}: copied ${plural(s.copied, "file")} (${size})${s.skipped ? `, skipped ${s.skipped} already ingested` : ""}${s.ejected ? ". Card ejected." : "."}`
@@ -533,10 +545,11 @@ export function IngestProgressView({ compact }: { compact?: boolean }) {
   const remaining = fraction > 0.02 && elapsed > 2 ? Math.round((elapsed / fraction) * (1 - fraction)) : null
   const eta = remaining === null ? "" : remaining < 60 ? ` · about ${remaining}s left` : ` · about ${Math.round(remaining / 60)} min left`
   return (
-    <div className="flex flex-col gap-2">
+    <div className="@container flex flex-col gap-2">
       <Progress aria-label="Ingest progress" value={fraction * 100} />
-      <p className={cn("text-muted-foreground", compact ? "text-xs" : "text-sm")}>
-        {progress.filesDone.toLocaleString()} of {plural(progress.filesTotal, "file")} · {formatBytes(progress.bytesTotal - progress.bytesDone)} to go{eta}
+      <p className={cn("text-muted-foreground tabular-nums", compact ? "truncate text-xs" : "text-sm")}>
+        {progress.filesDone.toLocaleString()} of {plural(progress.filesTotal, "file")}
+        <span className={cn(compact && "@max-[21rem]:hidden")}> · {formatBytes(progress.bytesTotal - progress.bytesDone)} to go</span>{eta}
       </p>
     </div>
   )

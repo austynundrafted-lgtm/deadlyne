@@ -203,7 +203,9 @@ fn connect(s: &Server, password: &str) -> Result<FtpStream, Failure> {
             ftp.custom_command(cmd, &[Status::CommandOk]).map_err(|e| classify(e, "Couldn’t secure file transfers"))?;
         }
     }
-    if s.passive {
+    // The Mac App Store version can't accept incoming connections, so it has no active mode.
+    let store = cfg!(all(target_os = "macos", feature = "mac-app-store"));
+    if s.passive || store {
         ftp.set_mode(Mode::Passive);
         // Servers behind NAT often announce a private address for passive data; use the real one.
         ftp.set_passive_nat_workaround(true);

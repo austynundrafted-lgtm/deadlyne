@@ -11,6 +11,7 @@ import {
   pickFiles,
   removeFromLibrary,
   removeFromCollection,
+  removeRecentShoot,
   refreshFolder,
   renameCollection,
   renameOnDisk,
@@ -105,7 +106,8 @@ export function DropdownEntries({ entries, className = "w-60", align = "end" }: 
   )
 }
 
-type FolderMenuContext = { origin?: LibrarySection; collectionId?: string; open?: boolean }
+/** `recent`: on Home, which leaves looking after the folder itself to the library. */
+type FolderMenuContext = { origin?: LibrarySection; collectionId?: string; open?: boolean; recent?: boolean }
 
 /** Subscribe separately so selection and rule changes update menus without rebuilding folder rows. */
 export function FolderEntries({ path, context, dropdown = false }: { path: string; context?: FolderMenuContext; dropdown?: boolean }) {
@@ -133,6 +135,7 @@ export function folderMenu(path: string, ctx: FolderMenuContext = {}): MenuEntry
     return tidy([
       { label: "Locate folder…", onSelect: () => locateFolder(path) },
       collection && { label: `Remove from “${collection.name}”…`, onSelect: () => removeFromCollection(collection.id, path) },
+      ctx.recent && { label: "Remove from recents…", onSelect: () => removeRecentShoot(path) },
       shoot && { label: "Remove from Deadlyne", onSelect: () => removeFromLibrary(path) },
     ])
   }
@@ -146,7 +149,7 @@ export function folderMenu(path: string, ctx: FolderMenuContext = {}): MenuEntry
   const effectiveRule = effectiveCatalogRule(path, lib.catalogRules)
   const collections = lib.collections.slice().sort((a, b) => a.name.localeCompare(b.name))
 
-  return tidy([
+  const everyday = [
     { label: "Color label", sub: [
       { label: "None", onSelect: () => lib.setFolderLabel(path, null) },
       ...LABELS.map((label) => ({ label: `${lib.folderLabels[path.replace(/[\\/]+$/, "")] === label ? "✓ " : ""}${label}`, onSelect: () => lib.setFolderLabel(path, label) })),
@@ -170,6 +173,11 @@ export function folderMenu(path: string, ctx: FolderMenuContext = {}): MenuEntry
         { label: "New collection…", onSelect: () => newCollection(null, [path]) },
       ]),
     },
+  ] satisfies Parameters<typeof tidy>[0]
+  if (ctx.recent) return tidy([...everyday, "separator", { label: "Remove from recents…", onSelect: () => removeRecentShoot(path) }])
+
+  return tidy([
+    ...everyday,
     collection && { label: `Remove from “${collection.name}”…`, onSelect: () => removeFromCollection(collection.id, path) },
     "separator",
     { label: "Add files…", onSelect: () => (isOpen ? pickFiles(path) : openShoot(path, ctx.origin).then(() => pickFiles(path))) },

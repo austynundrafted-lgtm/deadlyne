@@ -8,7 +8,7 @@ const badgeVariants = cva(
   {
     variants: {
       variant: {
-        default: "border-[color-mix(in_oklab,var(--primary)_58%,black)] bg-primary bg-clip-padding text-primary-foreground sheen-cap shadow-[inset_0_1px_0_var(--edge-light-cap)] [a]:hover:bg-primary-hover",
+        default: "border-[color-mix(in_oklab,var(--primary)_var(--cap-edge),black)] bg-primary bg-clip-padding text-primary-foreground sheen-cap shadow-[inset_0_1px_0_var(--edge-light-cap)] [a]:hover:bg-primary-hover",
         secondary:
           "border-cut bg-secondary bg-clip-padding text-secondary-foreground sheen-raised shadow-[inset_0_1px_0_var(--edge-light)] [a]:hover:bg-secondary-hover",
         destructive:

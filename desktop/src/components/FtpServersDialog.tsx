@@ -1,6 +1,7 @@
 // FTP servers: a newsroom, a wire service, a client's drop box. Saved once, picked when sending.
 import { useEffect, useState } from "react"
 import { CircleCheck, CircleX, Loader2, Plus, Server } from "lucide-react"
+import { isMacAppStore } from "@/lib/distribution"
 import { isIPad, isMac } from "@/lib/format"
 import { describeServer, hasPassword, IF_EXISTS, newServer, PROTOCOLS, testServer, useFtp, type FtpServer } from "@/lib/ftp"
 import { cn } from "@/lib/utils"
@@ -228,11 +229,14 @@ function ServerForm({ server, isNew, onDone }: { server: FtpServer; isNew: boole
               : "Camera file names repeat from game to game, so nothing on the server is replaced."}
           </FieldDescription>
         </Field>
-        <Field orientation="horizontal">
-          <Switch id="ftp-passive" checked={draft.passive} onCheckedChange={(v) => update({ passive: v })} />
-          <FieldLabel htmlFor="ftp-passive">Passive mode</FieldLabel>
-          <FieldDescription className="ml-auto text-xs">Leave on unless the server’s instructions say active.</FieldDescription>
-        </Field>
+        {/* The Mac App Store version always sends in passive mode (see `connect` in ftp.rs). */}
+        {!isMacAppStore && (
+          <Field orientation="horizontal">
+            <Switch id="ftp-passive" checked={draft.passive} onCheckedChange={(v) => update({ passive: v })} />
+            <FieldLabel htmlFor="ftp-passive">Passive mode</FieldLabel>
+            <FieldDescription className="ml-auto text-xs">Leave on unless the server’s instructions say active.</FieldDescription>
+          </Field>
+        )}
       </FieldGroup>
 
       {test.state !== "idle" && (
@@ -242,7 +246,7 @@ function ServerForm({ server, isNew, onDone }: { server: FtpServer; isNew: boole
             current={test.state}
             icons={{
               testing: <Loader2 className="size-4 animate-spin" />,
-              ok: <CircleCheck className="size-4 text-(--workspace-codes)" />,
+              ok: <CircleCheck className="size-4 text-(--codes-ink)" />,
               failed: <CircleX className="size-4" />,
             }}
           />

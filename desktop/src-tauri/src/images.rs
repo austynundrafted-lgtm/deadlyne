@@ -3,7 +3,7 @@
 //!
 //! - `thumb://localhost/<path>`: a small JPEG for the contact sheet. The embedded preview is
 //!   decoded with libjpeg-style DCT scaling (1/2–1/8 size nearly for free), rotated upright,
-//!   re-encoded and cached in memory.
+//!   re-encoded and cached in memory. `?edge=` asks for a larger one (Home's photos).
 //! - `preview://localhost/<path>`: the largest embedded JPEG, with EXIF orientation neutralized
 //!   in the response only. Pixels are untouched; the loupe applies the photo's orientation once.
 //!
@@ -45,7 +45,7 @@ struct Pending {
     path: String,
     /// `?adj=`: tonal adjustments to draw (see `develop`).
     adjust: Option<Adjust>,
-    /// `?edge=`: a smaller loupe preview, quick to redraw while a slider moves.
+    /// `?edge=`: a smaller loupe preview, quick to redraw while a slider moves, or a larger thumbnail.
     edge: Option<u32>,
     responder: UriSchemeResponder,
 }
@@ -106,7 +106,7 @@ fn work() {
         };
         let _access = crate::data::access(Path::new(&request.path)).ok();
         let body = match request.job {
-            Job::Thumb => thumbnail(&request.path, request.adjust),
+            Job::Thumb => thumbnail(&request.path, request.adjust, request.edge),
             Job::Tiny => tiny(&request.path, request.adjust),
             Job::Preview => match (request.adjust, request.edge) {
                 (None, None) => preview(Path::new(&request.path)).map(Arc::new),
@@ -162,10 +162,10 @@ pub fn forget(path: &str) {
 }
 
 /// Cache key for a thumbnail variant: the path alone for the plain one.
-fn variant_key(path: &str, tiny: bool, adjust: Option<Adjust>) -> String {
-    match (tiny, adjust) {
-        (false, None) => path.to_string(),
-        (tiny, adjust) => format!("{path}\0{}{:?}", if tiny { "tiny" } else { "" }, adjust),
+fn variant_key(path: &str, tiny: bool, adjust: Option<Adjust>, edge: Option<u32>) -> String {
+    match (tiny, adjust, edge) {
+        (false, None, None) => path.to_string(),
+        (tiny, adjust, edge) => format!("{path}\0{}{adjust:?}{edge:?}", if tiny { "tiny" } else { "" }),
     }
 }
 
@@ -214,15 +214,17 @@ fn neutralize_orientation(jpeg: &mut [u8]) {
     }
 }
 
-fn thumbnail(path: &str, adjust: Option<Adjust>) -> Option<Arc<Vec<u8>>> {
-    let key = variant_key(path, false, adjust);
+fn thumbnail(path: &str, adjust: Option<Adjust>, edge: Option<u32>) -> Option<Arc<Vec<u8>>> {
+    let key = variant_key(path, false, adjust, edge);
     if let Some(hit) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return Some(hit);
     }
     let p = Path::new(path);
-    let jpeg = raw::extract(p, raw::PreviewKind::Thumbnail)?;
+    // The preview thumbnails come from is at least 1000 px, so only a larger one needs the full one.
+    let source = if edge.is_some_and(|e| e > 1000) { raw::PreviewKind::Full } else { raw::PreviewKind::Thumbnail };
+    let jpeg = raw::extract(p, source)?;
     let orientation = crate::rotate::effective(p);
-    let bytes = Arc::new(render(&jpeg, orientation, THUMB_EDGE, adjust)?);
+    let bytes = Arc::new(render(&jpeg, orientation, edge.unwrap_or(THUMB_EDGE), adjust)?);
     cache().lock().unwrap_or_else(|e| e.into_inner()).insert(key, bytes.clone());
     Some(bytes)
 }
@@ -230,7 +232,7 @@ fn thumbnail(path: &str, adjust: Option<Adjust>) -> Option<Arc<Vec<u8>>> {
 /// The small preview the camera already made (about 160 px), upright: a few kilobytes read
 /// from the start of the file, ready in a millisecond or two.
 fn tiny(path: &str, adjust: Option<Adjust>) -> Option<Arc<Vec<u8>>> {
-    let key = variant_key(path, true, adjust);
+    let key = variant_key(path, true, adjust, None);
     if let Some(hit) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return Some(hit);
     }
@@ -239,6 +241,17 @@ fn tiny(path: &str, adjust: Option<Adjust>) -> Option<Arc<Vec<u8>>> {
     let bytes = Arc::new(render(&jpeg, crate::rotate::effective(p), TINY_EDGE, adjust)?);
     cache().lock().unwrap_or_else(|e| e.into_inner()).insert(key, bytes.clone());
     Some(bytes)
+}
+
+/// True when a photo stands taller than it is wide, by its smallest preview and its orientation.
+pub fn is_vertical(path: &Path) -> bool {
+    let Some(jpeg) = raw::extract_tiny(path).or_else(|| raw::extract(path, raw::PreviewKind::Thumbnail)) else { return false };
+    let mut decoder = jpeg_decoder::Decoder::new(std::io::Cursor::new(&jpeg));
+    if decoder.read_info().is_err() {
+        return false;
+    }
+    let turned = crate::rotate::effective(path) >= 5;
+    decoder.info().is_some_and(|i| i.width != i.height && (i.height > i.width) != turned)
 }
 
 /// The loupe's preview with adjustments drawn in, optionally smaller (`edge`) while a slider
@@ -440,6 +453,41 @@ mod tests {
     }
 
     #[test]
+    fn larger_thumbnails_are_upright_and_kept_apart_from_the_plain_one() {
+        let path = std::env::temp_dir().join(format!("deadlyne-large-thumb-{}.JPG", std::process::id()));
+        let photo = |w, h, orientation| {
+            let img = image::RgbImage::from_fn(w, h, |x, y| image::Rgb([x as u8, y as u8, 80]));
+            let mut plain = vec![];
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut plain, 80).encode_image(&img).unwrap();
+            let mut out = oriented_jpeg(orientation, true, false);
+            out.truncate(out.len() - (jpeg().len() - 2)); // the tagged header, without its small picture
+            out.extend(&plain[2..]);
+            std::fs::write(&path, out).unwrap();
+        };
+        let size = |bytes: &[u8]| {
+            let mut d = jpeg_decoder::Decoder::new(std::io::Cursor::new(bytes));
+            d.read_info().unwrap();
+            d.info().map(|i| (i.width, i.height)).unwrap()
+        };
+        photo(2400, 1600, 6); // shot vertically
+        let p = path.to_string_lossy().to_string();
+        assert!(is_vertical(&path));
+        let (plain, large) = (thumbnail(&p, None, None).unwrap(), thumbnail(&p, None, Some(1200)).unwrap());
+        assert_eq!((size(&plain), size(&large)), ((400, 600), (800, 1200)));
+        // Turning the photo drops both.
+        photo(2400, 1600, 1);
+        forget(&p);
+        assert!(!is_vertical(&path));
+        assert_eq!(size(&thumbnail(&p, None, Some(1200)).unwrap()), (1200, 800));
+        // Already upright in its pixels, and square.
+        photo(1600, 2400, 1);
+        assert!(is_vertical(&path));
+        photo(1600, 1600, 6);
+        assert!(!is_vertical(&path));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn preview_leaves_original_orientation_on_disk() {
         let path = std::env::temp_dir().join(format!("deadlyne-preview-orientation-{}.JPG", std::process::id()));
         let original = oriented_jpeg(6, true, false);
@@ -482,7 +530,7 @@ mod tests {
         println!("metadata: {:?}  first: {:?}", t.elapsed(), metas.first());
         let t = std::time::Instant::now();
         let sample = &photos[..photos.len().min(200)];
-        let sizes: Vec<usize> = sample.par_iter().map(|p| super::thumbnail(&p.id, None).map(|b| b.len()).unwrap_or(0)).collect();
+        let sizes: Vec<usize> = sample.par_iter().map(|p| super::thumbnail(&p.id, None, None).map(|b| b.len()).unwrap_or(0)).collect();
         println!("thumbnails: {} in {:?} (parallel), failures {}, avg {} KB", sample.len(), t.elapsed(),
                  sizes.iter().filter(|s| **s == 0).count(), sizes.iter().sum::<usize>() / sizes.len().max(1) / 1024);
         let t = std::time::Instant::now();

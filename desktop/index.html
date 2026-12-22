@@ -4,6 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <title>Deadlyne</title>
+    <script>
+      // The chosen theme, before anything is drawn (lib/theme.ts).
+      try { if (localStorage.getItem("theme") === '"light"') document.documentElement.className = "light" } catch {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

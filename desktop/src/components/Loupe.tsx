@@ -273,14 +273,14 @@ export function Loupe() {
         </span>
         {/* On iPad the tag and star buttons show these already. */}
         {photo.tagged && !isIPad && (
-          <Badge className="border-[color-mix(in_oklab,var(--workspace-photos)_58%,black)] bg-(--workspace-photos) text-workspace-foreground">
+          <Badge className="border-[color-mix(in_oklab,var(--workspace-photos)_var(--cap-edge),black)] bg-(--workspace-photos) text-workspace-foreground">
             <Check /> Tagged
           </Badge>
         )}
         {photo.rating > 0 && !isIPad && (
           <span className="flex shrink-0">
             {Array.from({ length: photo.rating }, (_, i) => (
-              <Star key={i} className="size-3.5 fill-(--workspace-photos) text-(--workspace-photos)" />
+              <Star key={i} className="size-3.5 fill-(--photos-mark) text-(--photos-mark)" />
             ))}
           </span>
         )}
@@ -329,12 +329,12 @@ export function Loupe() {
               variant="ghost"
               size="xs"
               aria-pressed={adjusting}
-              className={cn("text-muted-foreground ipad:@max-[928px]/loupe:ml-auto", adjusting && "bg-(--workspace-photos)/15 text-(--workspace-photos) hover:bg-(--workspace-photos)/25 hover:text-(--workspace-photos)")}
+              className={cn("text-muted-foreground ipad:@max-[928px]/loupe:ml-auto", adjusting && "bg-(--workspace-photos)/15 text-(--photos-ink) hover:bg-(--workspace-photos)/25 hover:text-(--photos-ink)")}
               onClick={() => setAdjusting(!adjusting)}
             >
               <SlidersHorizontal data-icon="inline-start" />
               <span className="hidden @[640px]/loupe:inline">Adjust</span>
-              {isAdjusted(photo.adjust) && <span className="size-1.5 rounded-full bg-(--workspace-photos)" aria-label="(adjusted)" />}
+              {isAdjusted(photo.adjust) && <span className="size-1.5 rounded-full bg-(--photos-mark)" aria-label="(adjusted)" />}
             </Button>
           </TooltipTrigger>
           <TooltipContent>Exposure, contrast and tone, saved where Lightroom reads them</TooltipContent>
@@ -346,7 +346,7 @@ export function Loupe() {
               size="xs"
               aria-pressed={autoAdvance}
               aria-label="Auto-advance"
-              className={cn("text-muted-foreground", autoAdvance && "bg-(--workspace-photos)/15 text-(--workspace-photos) hover:bg-(--workspace-photos)/25 hover:text-(--workspace-photos)")}
+              className={cn("text-muted-foreground", autoAdvance && "bg-(--workspace-photos)/15 text-(--photos-ink) hover:bg-(--workspace-photos)/25 hover:text-(--photos-ink)")}
               onClick={() => setAutoAdvance(!autoAdvance)}
             >
               <FastForward data-icon="inline-start" /> <span className="hidden @[640px]/loupe:inline">Auto-advance</span>
@@ -362,7 +362,7 @@ export function Loupe() {
               variant="ghost"
               size="xs"
               aria-pressed={!!zoom}
-              className={cn("tabular-nums text-muted-foreground", zoom && "bg-(--workspace-photos)/15 text-(--workspace-photos) hover:bg-(--workspace-photos)/25 hover:text-(--workspace-photos)")}
+              className={cn("tabular-nums text-muted-foreground", zoom && "bg-(--workspace-photos)/15 text-(--photos-ink) hover:bg-(--workspace-photos)/25 hover:text-(--photos-ink)")}
               onClick={() => setZoom(zoom ? null : { x: 0.5, y: 0.5 })}
             >
               <ZoomIn data-icon="inline-start" /> {zoom ? "100%" : "Fit"}
@@ -478,7 +478,7 @@ function TouchControls({ tagged, rating }: { tagged: boolean; rating: number }) 
             aria-label={`${n} star${n > 1 ? "s" : ""}`}
             onClick={() => cull(() => ({ rating: n === rating ? 0 : n }))}
           >
-            <Star className={cn(n <= rating ? "fill-(--workspace-photos) text-(--workspace-photos)" : "text-muted-foreground")} />
+            <Star className={cn(n <= rating ? "fill-(--photos-mark) text-(--photos-mark)" : "text-muted-foreground")} />
           </Button>
         ))}
       </span>

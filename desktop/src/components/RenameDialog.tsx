@@ -147,7 +147,7 @@ export function RenameDialog() {
             )}
 
             <FieldDescription className="flex items-start gap-2 text-xs">
-              <ShieldCheck className="mt-px size-3.5 shrink-0 text-(--label-green)" aria-hidden />
+              <ShieldCheck className="mt-px size-3.5 shrink-0 text-(--ok-ink)" aria-hidden />
               <span>No file is overwritten: a name that’s taken gets -1, -2. Captions, ratings and review progress keep up with the new names, and the notice afterwards can undo it.</span>
             </FieldDescription>
           </FieldGroup>

@@ -61,7 +61,9 @@ trash = "5"
 # iPad: Move to Trash goes through Foundation (Files' Recently Deleted); Files access, Quick Look and
 # sharing come from the local ipad-files plugin.
 [target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["NSFileManager", "NSURL", "NSString", "NSError"] }
+tauri-plugin-opener = { version = "2", default-features = false }
 tauri-plugin-ipad-files = { path = "plugins/ipad-files" }
 
 [profile.release]

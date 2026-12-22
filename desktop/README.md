@@ -8,19 +8,20 @@ Gamification has been removed: no badges, achievements, milestone counters or un
 
 ## What works today
 
-- **Interface accessibility:** shared dark-theme tokens, readable action colors, visible keyboard focus, labeled selectors and rating controls, scrolling dialogs and a wrapping Codes toolbar for smaller Mac windows. The interface stays dark under either macOS appearance setting. A usability pass on November 11, 2026 made Return run each task dialog’s default action, kept the whole library reachable in narrow windows and added recovery for missing folders. See [UI audit and remaining styles](UI_AUDIT.md).
-- **Look and feel:** a dark tactile system. Raised buttons and segments, recessed fields and tracks, and the Home, Photos and Codes tabs as caps in their own colors. A field you click into shows a 1px accent hairline, not a ring; keyboard focus on everything else is a single 2px ring. The tokens and their rules are at the top of `src/index.css`; see [UI_AUDIT.md](UI_AUDIT.md).
+- **Interface accessibility:** shared theme tokens, readable action colors, visible keyboard focus, labeled selectors and rating controls, scrolling dialogs and a wrapping Codes toolbar for smaller Mac windows. The interface is dark until you choose Light in the profile menu, whatever the Mac’s own appearance setting. A usability pass on November 11, 2026 made Return run each task dialog’s default action, kept the whole library reachable in narrow windows and added recovery for missing folders. See [UI audit and remaining styles](UI_AUDIT.md).
+- **Look and feel:** a tactile system, dark by default with a light theme (profile menu → Theme). Raised buttons and segments, recessed fields and tracks, and the Home, Photos and Codes tabs as caps in their own colors. A field you click into shows a 1px accent hairline, not a ring; keyboard focus on everything else is a single 2px ring. The tokens and their rules are at the top of `src/index.css`; see [UI_AUDIT.md](UI_AUDIT.md).
 - **Account presets:** save named ingest/export presets in either dialog and use them on your other Mac or iPad. Ingest presets keep folder/file naming, skip-existing and eject choices; export presets keep RAW/JPG selection, size/quality, renaming and folder options. Source cards, destination paths, job names and sequence counters stay on each device. Saved presets work offline; saving, updating, renaming and deleting require a connection. A revision check prevents an older device from silently replacing a newer edit. Sign-out clears this account's cached preset list, and account deletion removes its server presets too. Current device workflow settings remain. [App Store readiness and remaining work](MAC_APP_STORE_READINESS.md).
 - **Sign-in:** Deadlyne opens only for a signed-in account (Supabase). Create an account, confirm it with the 6-digit code from the email, or reset a password the same way. After signing in, it keeps working offline on that computer for up to 30 days. Invite-only is one setting on the server. Setup: [supabase/README.md](supabase/README.md).
-- **Account deletion (Mac and iPad):** Settings → Account → Delete Account, also reachable from Home’s account menu. Confirm with the current password to permanently remove the login, synced profile and account presets. Pending and disabled accounts can delete from the approval screen. Photography files, sidecars, captions, exports, code replacements, library organization, FTP settings and device preferences remain; sign-in tokens, the cached personal profile and the account preset cache are cleared. A connection is required. A saved recovery receipt lets an interrupted request confirm completion before reporting success. [Implementation, retention and review checklist](supabase/ACCOUNT_DELETION.md).
+- **Account deletion (Mac and iPad):** Settings → Account → Delete Account, also reachable from Account settings… in the profile menu. Confirm with the current password to permanently remove the login, synced profile and account presets. Pending and disabled accounts can delete from the approval screen. Photography files, sidecars, captions, exports, code replacements, library organization, FTP settings and device preferences remain; sign-in tokens, the cached personal profile and the account preset cache are cleared. A connection is required. A saved recovery receipt lets an interrupted request confirm completion before reporting success. [Implementation, retention and review checklist](supabase/ACCOUNT_DELETION.md).
 - **Home:**
-  - Ingest a card (⇧⌘I) or open a shoot (⌘O, or drop a folder on the window).
-  - Recent shoots with readable names and a live ingest progress bar.
+  - Ingest a card (⇧⌘I) or open a shoot (⌘O, or drop a folder on the window). Ingest names the card that’s in, with its camera, photo count and size, and shows live progress while it copies.
+  - The shoot you last worked on leads with its photos, starting where you stopped. Other recent shoots have a cover photo, and clicking one you’re partway through resumes it. Right-click a shoot, or press and hold on iPad, to pin, favorite, label or remove it from recents.
+  - The profile menu beside the tabs has settings, shortcuts, the Light and Dark themes, support and Sign out.
 - **Library and folders:**
   - A collapsible sidebar beside Photos (⌥⌘S): All shoots, Recent, Favorites, Pinned, Collections, the shoot folders with their real subfolders, and the Archive. Arrow keys move through it; right-click for everything else. In a narrow window (and on iPad in portrait) it stays an icon rail, and ⌥⌘S or the rail’s first button opens the full sidebar over the photos; it closes again once you pick something.
   - Collections, pins, favorites and the archive are virtual: they never move or rename files. Drag a shoot onto a collection, Favorites or Archive. Renaming a folder on disk, making a new folder (⇧⌘N) and Move to Trash are separate, explicit actions.
   - Folder menus can save include/exclude catalog rules and Settings → Catalog lists them. The nearest explicit folder rule takes precedence. Catalog indexing is not yet available, so these rules do not scan or remove photos.
-  - Shoots show as folders in a grid or a list with photo and document counts. A folder that was moved or unplugged shows as missing (“Folder not found” on Home, in the library and the sidebar). Opening one explains why and offers Locate…, then opens it from its new place; Home’s row has its own Locate… button. Plug the drive back in and it simply opens.
+  - Shoots show as folders in a grid or a list with photo and document counts. A folder that was moved or unplugged shows as missing (“Folder not found” on Home, in the library and the sidebar). Opening one explains why and offers Locate…, then opens it from its new place; Home’s tile has its own Locate… button. Plug the drive back in and it simply opens.
   - **Documents:** add shot lists, briefs, rosters and other files to a shoot with Add files or by dropping them on the window. Choose to copy them into the shoot folder (nothing is replaced; a taken name gets `-1`) or link them where they are. They live under Documents, apart from the photos, with Quick Look (Space), open in the default app, rename, move and remove, and a details panel in the caption panel's place.
   - **Review progress:** a photo counts as viewed once its thumbnail has been at least half on screen for a second while Deadlyne is active, or when it's opened in the loupe; scrolling past doesn't count. Each folder remembers its viewed photos by file name, so sorting and filters never lose them; deleted photos drop out and new ones start unviewed. A parent folder adds up the folders inside it. Progress drives Continue reviewing and the Least reviewed first sort; there's no progress bar on folder cards, list rows, the sidebar, the folder bar or Home. It's separate from tags, ratings and captions.
   - The folder toolbar shows Continue reviewing while a review is partway; its tooltip gives the viewed count.
@@ -40,14 +41,14 @@ Gamification has been removed: no badges, achievements, milestone counters or un
   - Photos locked on the camera (protected, so read-only on the card) show a lock and count as tagged, as Photo Mechanic does. Untagging one is remembered in its sidecar. Writing a caption or rotation keeps a locked file read-only.
   - Right-click menus on photos: show in Finder/Explorer (⇧⌘R) or open in the default app (⌘E).
   - When a filter hides photos, the status bar says "X of Y" with a Show all button. Show all clears search, rating, label, viewing and RAW/JPG filters together, including from the empty grid.
-  - Filter, Export, Captions and Open have text labels in wider windows; compact windows retain the same actions with icons and tooltips, so nothing is pushed off the title bar while an FTP send is showing.
+  - Filter, Export and Captions have text labels in wider windows; compact windows retain the same actions with icons and tooltips, so nothing is pushed off the title bar while an FTP send is showing.
 - **Culling:** `T` tags, `0–5` rates, `6–9` sets red/yellow/green/blue labels. Arrows move, Space opens the loupe, Esc closes it. ⌘D deselects. Everything saves to Adobe-compatible XMP sidecars.
   - **Loupe:** `Z` or a click zooms to 100% at that point to check focus; drag or scroll pans, and a click or Esc fits it again.
   - Portrait and mirrored photos keep their orientation as the thumbnail gives way to the full preview, including when flipping left/right. Rotation is applied once; originals are unchanged.
   - Nearby full-size previews are decoded ahead and retained in a small three-photo cache, so advancing reuses a ready image. The current photo loads first, distant work is canceled during fast navigation, and closing the loupe releases the cache.
   - Loupe controls and shortcut keys stay on one line. Filenames stay under thumbnails in the grid; the loupe controls and status bar omit them so long export filenames do not repeat across the bottom. Narrow photo panes hide the shortcut reminder instead of wrapping numbers or labels.
   - **Auto-advance (⇧⌘A):** in the loupe, the next photo comes up after tagging, rating or labeling. Tagging a photo while showing Untagged also moves on instead of leaving the loupe empty.
-- **Keyboard shortcuts:** press `?` (or Home → Shortcuts) for the full list.
+- **Keyboard shortcuts:** press `?` (or the profile menu → Keyboard shortcuts) for the full list.
 - **Captions (⌘I):**
   - **Dictation (Mac):** the microphone beside Headline, Caption and Special instructions starts macOS dictation in that field (the same as Edit → Start Dictation). Spoken words arrive as typing, so code replacements and variables still apply. On iPad, use the keyboard's microphone.
   - Headline, Caption and Keywords are always visible. Event & location, Credits and Wire & desk fold open.
@@ -81,7 +82,7 @@ Gamification has been removed: no badges, achievements, milestone counters or un
   - Sends queue and run one at a time, with progress and Stop in the title bar. Dropped connections reconnect and retry each file up to three times.
   - When the server already has a file with that name, Deadlyne sends it with a number added by default, because camera counters repeat from game to game. Replace (to refile a corrected caption) or Skip can be set per server.
 - **Profile:** name, credit line and copyright (`{year}` becomes each photo's capture year), kept on this computer.
-- **Updates:** checked at launch and from Home → Check for updates.
+- **Updates:** checked at launch and from the profile menu → Check for updates.
 - **On a Mac, it behaves like a Mac app:**
   - A real menu bar: File, Edit, Caption, Cull, View, Window and Help, with every command and its key, enabled only when it applies. Settings… is ⌘, and Check for Updates… is in the Deadlyne menu; Open Recent lists the recent shoots.
   - Finder's Open With and the Dock icon open shoots: drop a folder (or a photo) on the icon, or right-click one in Finder. A photo opens its folder with that photo in focus.
@@ -175,6 +176,8 @@ desktop/
     components/CaptionPanel.tsx, CodesView.tsx, IngestDialog.tsx, ProfileDialog.tsx
     components/TitleBar.tsx workspace tabs + filters (sits in the macOS title bar)
     components/HomeView.tsx, PhotosView.tsx, Loupe.tsx
+    components/AccountMenu.tsx   profile menu: settings, theme, support, sign out
+    lib/theme.ts            light or dark, remembered on this device
     lib/library.ts          the library: shoots, collections, pins, archive, linked documents (library.json)
     lib/viewing.ts          review progress: the dwell tracker, batching, Continue reviewing
     lib/folders.ts          folder, collection and document actions shared by menus and buttons
@@ -197,6 +200,7 @@ desktop/
     src/ftp.rs              FTP/FTPS sending with retries; passwords in the system keychain
     src/library.rs          review progress records, folder stats, documents, new/rename/trash folder
     src/jobs.rs             background threads; one lock for all file writes
+    src/theme.rs            the chosen theme for the window, file dialogs and status bar
     src/images.rs           thumb:// and preview:// URL schemes + thumbnail cache
     src/native.rs           macOS menu bar, Finder/Dock opening, Dock progress, notifications
     tauri.conf.json         window, bundle, updater config

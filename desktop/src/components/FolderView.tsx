@@ -115,7 +115,7 @@ export function FolderBar() {
           const label = i === 0 ? folderTitle(p) : baseName(p)
           return (
             <span key={p} className={cn("flex items-center gap-0.5", last ? "min-w-0" : "hidden min-w-0 shrink @2xl/bar:flex")}>
-              <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/60" />
+              <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/(--faint)" />
               {last ? (
                 <span className="truncate font-semibold" title={p} aria-current="page">
                   {label}
@@ -320,7 +320,7 @@ export function DocIcon({ ext, size = 56, missing }: { ext: string; size?: numbe
   const detailed = size >= 36
   return (
     <svg viewBox="0 0 48 60" width={(size * 48) / 60} height={size} aria-hidden className={cn("shrink-0 overflow-visible", missing && "opacity-50 grayscale")}>
-      {detailed && <ellipse cx="24" cy="58" rx="17" ry="1.8" fill="#000" opacity="0.45" />}
+      {detailed && <ellipse cx="24" cy="58" rx="17" ry="1.8" fill="var(--icon-shadow)" opacity="0.45" />}
       <path d="M6 4a3 3 0 0 1 3-3h20l13 13v39a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3Z" fill="#3a332e" stroke={missing ? "#6b625b" : "none"} strokeDasharray={missing ? "3 2" : undefined} />
       <path d="M6 4a3 3 0 0 1 3-3h20l13 13v39a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3Z" fill="url(#doc-sheen)" opacity="0.6" />
       <path d="M29 1v10a3 3 0 0 0 3 3h10Z" fill="#574b42" />
@@ -467,7 +467,7 @@ export function DocumentsView() {
               <span role="cell" className="truncate text-xs text-muted-foreground">{kindOf(d.ext).label}</span>
               <span role="cell" className="text-right text-xs text-muted-foreground tabular-nums">{d.exists ? formatBytes(d.size) : "—"}</span>
               <span role="cell" className="truncate text-xs text-muted-foreground">
-                {!d.exists ? <span className="text-(--label-yellow)">Missing</span> : d.modified ? relativeTime(d.modified) : ""}
+                {!d.exists ? <span className="text-(--warning-ink)">Missing</span> : d.modified ? relativeTime(d.modified) : ""}
               </span>
             </button>
           ) : (
@@ -485,13 +485,13 @@ export function DocumentsView() {
                 <DocIcon ext={d.ext} size={64} missing={!d.exists} />
                 {d.linkId && (
                   <span className="absolute -right-1 bottom-0 flex size-5 items-center justify-center rounded-full bg-secondary shadow-edge" aria-label="Linked">
-                    {d.exists ? <Link2 className="size-3" /> : <TriangleAlert className="size-3 text-(--label-yellow)" />}
+                    {d.exists ? <Link2 className="size-3" /> : <TriangleAlert className="size-3 text-(--warning-ink)" />}
                   </span>
                 )}
               </span>
               <span className="flex w-full min-w-0 flex-col gap-0.5">
                 <span className="truncate text-control font-medium">{d.name}</span>
-                <span className={cn("truncate text-caption", d.exists ? "text-muted-foreground" : "text-(--label-yellow)")}>{docDetail(d)}</span>
+                <span className={cn("truncate text-caption", d.exists ? "text-muted-foreground" : "text-(--warning-ink)")}>{docDetail(d)}</span>
               </span>
             </button>
           )}
@@ -563,7 +563,7 @@ export function DocumentInspector() {
 
           {!doc.exists && (
             <div className="flex gap-2 rounded-lg bg-(--label-yellow)/10 p-3 text-xs">
-              <TriangleAlert className="size-4 shrink-0 text-(--label-yellow)" />
+              <TriangleAlert className="size-4 shrink-0 text-(--warning-ink)" />
               <div className="flex flex-col gap-2">
                 <span>
                   {linked

@@ -227,7 +227,7 @@ function SectionEmpty({ section }: { section: LibrarySection }) {
 // MARK: - Cards and rows
 
 /** Arrow keys move between cards (grid: by position; list: up and down). */
-function onItemsKey(e: React.KeyboardEvent<HTMLElement>, open: (key: string) => void) {
+export function onItemsKey(e: React.KeyboardEvent<HTMLElement>, open: (key: string) => void) {
   const cards = [...e.currentTarget.querySelectorAll<HTMLElement>("[data-card]")]
   const i = cards.indexOf(document.activeElement as HTMLElement)
   if (i < 0) return
@@ -432,7 +432,7 @@ function GridCard({ item, stats, selected, current, onSelect, onOpen, collection
           missing={missing}
         />
         {problem && (
-          <TriangleAlert className="absolute right-0 bottom-1 size-4 rounded-full bg-background p-0.5 text-(--label-yellow)" aria-label="Problem with this folder" />
+          <TriangleAlert className="absolute right-0 bottom-1 size-4 rounded-full bg-background p-0.5 text-(--warning-ink)" aria-label="Problem with this folder" />
         )}
       </span>
       <span className="flex w-full min-w-0 flex-col gap-0.5">
@@ -497,7 +497,7 @@ function ListRow({ item, stats, selected, current, onSelect, onOpen, collectionI
       <FolderIcon size={24} kind={item.kind} selected={selected || current} dropTarget={dnd.over} missing={missing} />
       <span role="cell" className="flex min-w-0 flex-col">
         <span className={cn("flex min-w-0 items-center gap-1.5 font-medium", missing && "text-muted-foreground")}><span className="truncate">{item.title}</span>{folderLabel && <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: labelColor(folderLabel) }} role="img" aria-label={`${folderLabel} label`} />}</span>
-        {missing && <span className="truncate text-caption text-(--label-yellow)">Folder not found · open it to locate it</span>}
+        {missing && <span className="truncate text-caption text-(--warning-ink)">Folder not found · open it to locate it</span>}
       </span>
       <span role="cell" className="text-right text-muted-foreground tabular-nums">
         {item.kind === "collection" ? plural(item.count, "shoot") : stats ? stats.totalPhotos.toLocaleString() : ""}

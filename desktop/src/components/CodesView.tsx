@@ -66,8 +66,8 @@ export function CodesView() {
   }
 
   return (
-    <div className="flex h-full">
-      <aside className="flex w-56 shrink-0 flex-col border-r bg-panel xl:w-64">
+    <div className="grid h-full grid-cols-[15rem_minmax(0,1fr)] grid-rows-[minmax(0,2fr)_minmax(0,3fr)] lg:flex">
+      <aside className="flex min-h-0 shrink-0 flex-col border-r bg-panel lg:w-56 xl:w-64">
         <div className="px-4 pt-4 pb-2">
           <div className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Lookup files</div>
           <div className="mt-0.5 text-xs text-muted-foreground">
@@ -98,7 +98,7 @@ export function CodesView() {
         </div>
       </aside>
 
-      <main className="min-w-0 flex-1">
+      <main className="col-start-2 row-span-2 row-start-1 min-h-0 min-w-0 flex-1">
         {!loaded ? null : selected ? (
           <Editor key={selected.fileName} list={selected} onRenamed={setSelectedName} />
         ) : (
@@ -320,9 +320,9 @@ function Editor({ list, onRenamed }: { list: CodeList; onRenamed: (fileName: str
           <table className="w-full table-fixed border-collapse text-sm">
             <thead className="sticky top-0 z-10 surface-bar text-xs text-muted-foreground">
               <tr>
-                <th className="w-28 border-r border-b px-3 py-2 text-left font-medium ipad:py-0">Code</th>
+                <th className="w-28 border-r border-b border-(--cell-line) px-3 py-2 text-left font-medium ipad:py-0">Code</th>
                 {Array.from({ length: columns }, (_, c) => (
-                  <th key={c} className="border-r border-b px-3 py-2 text-left font-medium ipad:py-0">
+                  <th key={c} className="border-r border-b border-(--cell-line) px-3 py-2 text-left font-medium ipad:py-0">
                     <HeaderName fileName={list.fileName} column={c + 1} name={columnNames[c] ?? ""} />
                   </th>
                 ))}
@@ -336,7 +336,7 @@ function Editor({ list, onRenamed }: { list: CodeList; onRenamed: (fileName: str
                 return (
                   <tr key={i} className="group hover:bg-surface-hover">
                     {Array.from({ length: columns + 1 }, (_, c) => (
-                      <td key={c} className="border-r border-b p-0">
+                      <td key={c} className="border-r border-b border-(--cell-line) p-0">
                         <input
                           data-cell={`${i}-${c}`}
                           aria-label={`Row ${i + 1}, ${c === 0 ? "code" : columnNames[c - 1] || `column ${c}`}`}
@@ -353,8 +353,8 @@ function Editor({ list, onRenamed }: { list: CodeList; onRenamed: (fileName: str
                           }}
                           className={cn(
                             "h-8 w-full min-w-0 bg-transparent px-3 text-ellipsis outline-none focus:bg-accent/60 ipad:h-11",
-                            c === 0 && "font-mono font-semibold text-(--workspace-codes)",
-                            c === 0 && other && "text-(--workspace-photos)",
+                            c === 0 && "font-mono font-semibold text-(--codes-ink)",
+                            c === 0 && other && "text-(--photos-ink)",
                             c === 0 && dup && "text-destructive",
                           )}
                         />
@@ -373,7 +373,7 @@ function Editor({ list, onRenamed }: { list: CodeList; onRenamed: (fileName: str
 
       <div className="flex h-8 shrink-0 items-center border-t surface-bar px-4 text-xs text-muted-foreground">
         {duplicates.size > 0 || shadowed > 0 || badCodes.length > 0 ? (
-          <span className="truncate text-(--workspace-photos)">
+          <span className="truncate text-(--photos-ink)">
             {[
               duplicates.size && `Used twice: ${[...duplicates].slice(0, 5).join(", ")}`,
               shadowed && `${plural(shadowed, "code")} also in another file that wins`,
@@ -516,7 +516,7 @@ function Inspector() {
   })
 
   return (
-    <aside className="flex w-64 shrink-0 flex-col border-l bg-panel xl:w-80">
+    <aside className="col-start-1 row-start-2 flex min-h-0 shrink-0 flex-col border-t border-r bg-panel lg:w-64 lg:border-t-0 lg:border-r-0 lg:border-l xl:w-80">
       <ScrollArea className="min-h-0 flex-1">
         <div className="flex flex-col gap-5 p-4">
           <Field orientation="horizontal" className="justify-between">
@@ -544,7 +544,7 @@ function Inspector() {
             <div className="flex flex-col gap-1.5 text-sm">
               {example.values.slice(0, 3).map((v, i) => (
                 <div key={i} className="flex items-baseline gap-2" title={example.names[i] ? `#${i + 1} ${example.names[i]}` : `Column #${i + 1}`}>
-                  <code className="shrink-0 font-semibold text-(--workspace-codes)">
+                  <code className="shrink-0 font-semibold text-(--codes-ink)">
                     {d}{example.code}{i ? `#${i + 1}` : ""}{d}
                   </code>
                   <span className="text-muted-foreground">→</span>
@@ -578,7 +578,7 @@ function Inspector() {
                 }
               }}
             />
-            {result && <FieldDescription className={cn("text-xs", result.ok ? "text-(--workspace-codes)" : "text-(--workspace-photos)")}>{result.text}</FieldDescription>}
+            {result && <FieldDescription className={cn("text-xs", result.ok ? "text-(--codes-ink)" : "text-(--photos-ink)")}>{result.text}</FieldDescription>}
           </Field>
 
           <div>

@@ -117,6 +117,14 @@ fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
+/// A photo's tonal adjustments alone: a RAW's are in its sidecar, a JPG's inside it.
+pub fn adjust_of(p: &PhotoEntry) -> crate::develop::Adjust {
+    match (&p.raw, &p.jpeg) {
+        (None, Some(j)) => crate::develop::read_jpeg(Path::new(j)),
+        _ => xmp::read_all(Path::new(&p.sidecar)).map(|s| s.adjust).unwrap_or_default(),
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Details {

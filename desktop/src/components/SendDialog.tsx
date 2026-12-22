@@ -148,13 +148,15 @@ export function SendDialog() {
 }
 
 /** In the title bar while anything is queued, sending or just finished. */
-export function SendQueue() {
+/** `compact`: beside the contact sheet's controls, where a narrow window has no room for every word. */
+export function SendQueue({ compact }: { compact?: boolean }) {
   const jobs = useFtp((s) => s.jobs)
   if (!jobs.length) return null
   const active = jobs.find((j) => j.status === "sending")
   const queued = jobs.filter((j) => j.status === "queued").length
   const failed = jobs.some((j) => j.status === "failed")
   const percent = active?.progress?.bytesTotal ? Math.round((active.progress.bytesDone / active.progress.bytesTotal) * 100) : null
+  const spare = cn(compact && "max-[899px]:hidden")
 
   return (
     <Popover>
@@ -163,7 +165,11 @@ export function SendQueue() {
           <PopoverTrigger asChild>
             <Button variant="ghost" size="sm" className={cn("tabular-nums", failed && !active && "text-destructive")} aria-label="Sends">
               <IconSwap data-icon="inline-start" current={active ? "sending" : "idle"} icons={{ idle: <Send />, sending: <Loader2 className="animate-spin" /> }} />
-              {active ? `${percent ?? 0}%${queued ? ` +${queued}` : ""}` : failed ? "Send failed" : "Sent"}
+              {active ? (
+                <span>{percent ?? 0}%{queued > 0 && <span className={spare}> +{queued}</span>}</span>
+              ) : failed ? (
+                <span><span className={spare}>Send </span><span className={cn(compact && "max-[899px]:capitalize")}>failed</span></span>
+              ) : "Sent"}
             </Button>
           </PopoverTrigger>
         </TooltipTrigger>
