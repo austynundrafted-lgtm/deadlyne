@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react"
 import { useShallow } from "zustand/react/shallow"
 import { confirmSignUp, recover, resendSignUp, sendRecovery, setNewPassword, signIn, signUp, useAuth } from "@/lib/auth"
 import { isIPad, isMac } from "@/lib/format"
+import { isAppStore } from "@/lib/distribution"
 import { checkDeletionStatus, deletionBusy, initAccountDeletion, leaveDeletionStatus, useAccountDeletion } from "@/lib/account-deletion"
 import { useUI } from "@/ui"
 import { Button } from "@/components/ui/button"
@@ -206,7 +207,7 @@ function SignedOut() {
   const forgot = screen.name === "forgot"
   const creating = screen.name === "signUp"
   const title = forgot ? "Reset your password" : creating ? "Create your account" : "Sign in to Deadlyne"
-  const subtitle = forgot ? "We’ll email you a code." : creating ? "Your account works on your Mac and PC." : "From card to captioned, before the deadline."
+  const subtitle = forgot ? "We’ll email you a code." : creating ? `Your account works on your ${isAppStore ? "Mac and iPad" : "Mac, iPad and PC"}.` : "From card to captioned, before the deadline."
 
   return (
     <>
