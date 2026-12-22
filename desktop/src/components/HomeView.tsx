@@ -8,6 +8,7 @@ import { formatBytes, frameUrl, inspectSource, shootFrames, type Frame, type Sho
 import { locateFolder, openShoot, resumeShoot } from "@/lib/folders"
 import { isIPad, labelColor, mod, plural } from "@/lib/format"
 import { baseName, statsFor, useLibrary } from "@/lib/library"
+import { restoreAccess } from "@/lib/platform"
 import { useRecentShoots, type RecentShoot } from "@/lib/recents"
 import { shootName, shootSubtitle } from "@/lib/shootName"
 import { cn } from "@/lib/utils"
@@ -92,6 +93,10 @@ interface ShootProps {
   frames?: ShootFrames
 }
 
+/** The store apps get back into the folders opened before as they start. Read any sooner, those
+ *  folders look empty, so Home names its shoots right away and asks for their photos after this. */
+const foldersReadable = () => restoreAccess().catch(() => [])
+
 /** The photos each shoot shows, asked for again whenever Home comes up or a drive comes back. Every
  *  shoot answers for itself, so one on a slow drive holds up nothing else. */
 function useShootFrames(recents: RecentShoot[] | null, active: boolean) {
@@ -99,13 +104,13 @@ function useShootFrames(recents: RecentShoot[] | null, active: boolean) {
   const connected = useLibrary((s) => (recents ?? []).map((r) => statsFor(s.stats, r.path)?.exists ?? true).join())
   useEffect(() => {
     // Recents can be subfolders the library doesn't list, so ask for their counts directly.
-    if (active && recents?.length) void useLibrary.getState().refreshStats(recents.map((r) => r.path))
+    if (active && recents?.length) void foldersReadable().then(() => useLibrary.getState().refreshStats(recents.map((r) => r.path)))
   }, [recents, active])
   useEffect(() => {
     if (!active || !recents?.length) return
     let current = true
     // What was just looked at is saved first, so the review position is up to date.
-    void flushViewing().then(() => {
+    void foldersReadable().then(flushViewing).then(() => {
       for (const { path } of recents) {
         shootFrames(path, FRAMES).then((f) => current && setFrames((all) => ({ ...all, [path]: f })), () => {})
       }
