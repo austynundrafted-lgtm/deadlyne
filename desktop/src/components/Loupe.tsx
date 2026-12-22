@@ -264,7 +264,10 @@ export function Loupe() {
         {adjusting && <AdjustPanel photo={photo} draft={draft} setDraft={setDraft} onClose={() => setAdjusting(false)} />}
       </div>
 
-      <div className="flex h-10 shrink-0 items-center gap-3 border-t surface-bar px-3 text-xs whitespace-nowrap">
+      {/* On iPad the bar takes a second row below 928px of loupe and a third below 440px (portrait, or
+          the caption panel open), so every 44pt button stays on screen. The loupe's width picks the
+          rows, not the photo, so the bar keeps its height while flipping. */}
+      <div className="flex h-10 shrink-0 items-center gap-3 border-t surface-bar px-3 text-xs whitespace-nowrap ipad:h-auto ipad:min-h-14 ipad:flex-wrap ipad:gap-y-0 ipad:py-1">
         <span className="shrink-0 whitespace-nowrap text-muted-foreground tabular-nums">
           {index + 1} / {list.length.toLocaleString()}
         </span>
@@ -319,13 +322,14 @@ export function Loupe() {
             ))}
           </span>
         )}
+        {isIPad && <span aria-hidden="true" className="hidden h-1 basis-full @max-[440px]/loupe:block" />}
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
               variant="ghost"
               size="xs"
               aria-pressed={adjusting}
-              className={cn("text-muted-foreground", adjusting && "bg-(--workspace-photos)/15 text-(--workspace-photos) hover:bg-(--workspace-photos)/25 hover:text-(--workspace-photos)")}
+              className={cn("text-muted-foreground ipad:@max-[928px]/loupe:ml-auto", adjusting && "bg-(--workspace-photos)/15 text-(--workspace-photos) hover:bg-(--workspace-photos)/25 hover:text-(--workspace-photos)")}
               onClick={() => setAdjusting(!adjusting)}
             >
               <SlidersHorizontal data-icon="inline-start" />
@@ -439,27 +443,31 @@ function AdjustPanel({ photo, draft, setDraft, onClose }: { photo: Photo; draft:
   )
 }
 
-/** iPad has no keyboard, so the loupe's shortcuts become buttons: flip, tag and rate. */
+/** iPad has no keyboard, so the loupe's shortcuts become buttons: flip, tag and rate. Below 928px of
+ *  loupe the stars start the bar's second row. */
 function TouchControls({ tagged, rating }: { tagged: boolean; rating: number }) {
   const { move, cull } = useStore(useShallow((s) => ({ move: s.move, cull: s.cull })))
   return (
-    <span className="flex shrink-0 items-center gap-1 whitespace-nowrap">
-      <Button variant="ghost" size="icon-sm" static aria-label="Previous photo" onClick={() => move(-1)}>
-        <ChevronLeft />
-      </Button>
-      <Button variant="ghost" size="icon-sm" static aria-label="Next photo" onClick={() => move(1)}>
-        <ChevronRight />
-      </Button>
-      <Button
-        variant="ghost"
-        size="sm"
-        static
-        aria-pressed={tagged}
-        className={cn(tagged ? "bg-(--workspace-photos) text-workspace-foreground hover:bg-(--workspace-photos)/80 hover:text-workspace-foreground" : "text-muted-foreground")}
-        onClick={() => cull(() => ({ tagged: !tagged }))}
-      >
-        <Check data-icon="inline-start" /> {tagged ? "Tagged" : "Tag"}
-      </Button>
+    <span className="flex shrink-0 items-center gap-1 whitespace-nowrap @max-[928px]/loupe:contents">
+      <span className="flex shrink-0 items-center gap-1">
+        <Button variant="ghost" size="icon-sm" static aria-label="Previous photo" onClick={() => move(-1)}>
+          <ChevronLeft />
+        </Button>
+        <Button variant="ghost" size="icon-sm" static aria-label="Next photo" onClick={() => move(1)}>
+          <ChevronRight />
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          static
+          aria-pressed={tagged}
+          className={cn(tagged ? "bg-(--workspace-photos) text-workspace-foreground hover:bg-(--workspace-photos)/80 hover:text-workspace-foreground" : "text-muted-foreground")}
+          onClick={() => cull(() => ({ tagged: !tagged }))}
+        >
+          <Check data-icon="inline-start" /> {tagged ? "Tagged" : "Tag"}
+        </Button>
+      </span>
+      <span aria-hidden="true" className="hidden h-1 basis-full @max-[928px]/loupe:block" />
       <span className="flex">
         {[1, 2, 3, 4, 5].map((n) => (
           <Button

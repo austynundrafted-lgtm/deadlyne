@@ -138,7 +138,7 @@ function ListRow({ list, active, onSelect }: { list: CodeList; active: boolean; 
           onClick={onSelect}
           aria-current={active || undefined}
           className={cn(
-            "flex cursor-default items-center gap-2.5 rounded-md px-2 py-2 transition-[background-color] duration-fast outline-none hover:bg-accent/50 data-[state=open]:bg-accent/50",
+            "flex cursor-default items-center gap-2.5 rounded-md px-2 py-2 ipad:min-h-11 transition-[background-color] duration-fast outline-none hover:bg-accent/50 data-[state=open]:bg-accent/50",
             active && "bg-accent hover:bg-accent data-[state=open]:bg-accent",
           )}
         >
@@ -149,7 +149,7 @@ function ListRow({ list, active, onSelect }: { list: CodeList; active: boolean; 
             aria-label={`Use ${list.name} while captioning`}
           />
           <div
-            className="min-w-0 flex-1 rounded-sm"
+            className="min-w-0 flex-1 rounded-sm ipad:flex ipad:min-h-11 ipad:flex-col ipad:justify-center"
             role="button"
             tabIndex={0}
             onKeyDown={(e) => {
@@ -257,7 +257,7 @@ function Editor({ list, onRenamed }: { list: CodeList; onRenamed: (fileName: str
             <Input autoFocus value={renaming} onChange={(e) => setRenaming(e.target.value)} onBlur={(e) => e.currentTarget.form?.requestSubmit()} className="h-8 max-w-xs" />
           </form>
         ) : (
-          <button className="max-w-48 shrink-0 truncate text-left text-sm font-semibold" onDoubleClick={() => setRenaming(list.name)} title="Double-click to rename">
+          <button className="max-w-48 shrink-0 truncate text-left text-sm font-semibold ipad:min-h-11" onDoubleClick={() => setRenaming(list.name)} title="Double-click to rename">
             {list.name}
           </button>
         )}
@@ -320,9 +320,9 @@ function Editor({ list, onRenamed }: { list: CodeList; onRenamed: (fileName: str
           <table className="w-full table-fixed border-collapse text-sm">
             <thead className="sticky top-0 z-10 surface-bar text-xs text-muted-foreground">
               <tr>
-                <th className="w-28 border-r border-b px-3 py-2 text-left font-medium">Code</th>
+                <th className="w-28 border-r border-b px-3 py-2 text-left font-medium ipad:py-0">Code</th>
                 {Array.from({ length: columns }, (_, c) => (
-                  <th key={c} className="border-r border-b px-3 py-2 text-left font-medium">
+                  <th key={c} className="border-r border-b px-3 py-2 text-left font-medium ipad:py-0">
                     <HeaderName fileName={list.fileName} column={c + 1} name={columnNames[c] ?? ""} />
                   </th>
                 ))}
@@ -352,7 +352,7 @@ function Editor({ list, onRenamed }: { list: CodeList; onRenamed: (fileName: str
                             }
                           }}
                           className={cn(
-                            "h-8 w-full min-w-0 bg-transparent px-3 text-ellipsis outline-none focus:bg-accent/60",
+                            "h-8 w-full min-w-0 bg-transparent px-3 text-ellipsis outline-none focus:bg-accent/60 ipad:h-11",
                             c === 0 && "font-mono font-semibold text-(--workspace-codes)",
                             c === 0 && other && "text-(--workspace-photos)",
                             c === 0 && dup && "text-destructive",
@@ -446,7 +446,7 @@ function HeaderName({ fileName, column, name }: { fileName: string; column: numb
         placeholder={column === 1 ? "Name · default" : "name"}
         onBlur={(e) => e.target.value !== name && setColumnName(fileName, column, e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-        className="min-w-0 flex-1 bg-transparent font-medium text-ellipsis text-foreground/80 outline-none placeholder:text-muted-foreground focus:text-foreground"
+        className="min-w-0 flex-1 bg-transparent font-medium text-ellipsis text-foreground/80 ipad:min-h-11 outline-none placeholder:text-muted-foreground focus:text-foreground"
         aria-label={`Name column ${column}`}
       />
     </span>

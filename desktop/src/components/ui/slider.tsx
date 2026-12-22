@@ -48,7 +48,7 @@ function Slider({
           aria-label={props["aria-label"]}
           aria-labelledby={props["aria-labelledby"]}
           key={index}
-          className="relative block size-3 shrink-0 rounded-full bg-control-thumb sheen-raised shadow-thumb transition-[background-color] duration-fast select-none after:absolute after:-inset-2 hover:bg-white active:bg-white disabled:pointer-events-none disabled:opacity-50"
+          className="relative block size-3 ipad:size-5 shrink-0 rounded-full bg-control-thumb sheen-raised shadow-thumb transition-[background-color] duration-fast select-none after:absolute after:-inset-2 ipad:after:-inset-3 hover:bg-white active:bg-white disabled:pointer-events-none disabled:opacity-50"
         />
       ))}
     </SliderPrimitive.Root>

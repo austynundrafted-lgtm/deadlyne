@@ -46,7 +46,7 @@ export function CaptionPanel() {
 
   return (
     <aside className="flex h-full shrink-0 flex-col border-l bg-panel" style={{ width: CAPTION_PANEL_WIDTH }}>
-      <div className="flex h-12 shrink-0 items-center gap-1 border-b pr-2 pl-4">
+      <div className="flex h-12 shrink-0 items-center gap-1 border-b pr-2 pl-4 ipad:h-14">
         <div className="min-w-0 flex-1">
           <div className="text-sm font-semibold">Caption</div>
           <div className="truncate text-xs text-muted-foreground">{subtitle}</div>
@@ -283,7 +283,7 @@ function CodeStatus() {
   const active = lists.filter((l) => !disabled.includes(l.fileName))
   return (
     <button
-      className="m-2 mt-0 flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-left text-xs text-muted-foreground transition-[background-color,color] duration-fast outline-none hover:bg-accent/50 hover:text-foreground"
+      className="m-2 mt-0 flex h-8 ipad:h-11 shrink-0 items-center gap-2 rounded-md px-2 text-left text-xs text-muted-foreground transition-[background-color,color] duration-fast outline-none hover:bg-accent/50 hover:text-foreground"
       onClick={() => useStore.getState().setWorkspace("codes")}
       title="Manage lookup files in Codes"
     >

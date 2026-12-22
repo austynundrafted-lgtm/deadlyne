@@ -197,7 +197,7 @@ function LibraryPanel({ onCollapse }: { onCollapse: () => void }) {
 
   return (
     <>
-      <div className="flex h-10 shrink-0 items-center gap-1 pr-1.5 pl-3">
+      <div className="flex h-10 shrink-0 items-center gap-1 pr-1.5 pl-3 ipad:h-14">
         <span className="flex-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Library</span>
         <Tooltip>
           <TooltipTrigger asChild>
@@ -323,7 +323,7 @@ function Group({
       {title && (
         <div
           data-drop-id={dropId}
-          className={cn("group/header flex h-7 items-center rounded-md pr-1 transition-[background-color] duration-fast", drop === "over" && "bg-primary/15")}
+          className={cn("group/header flex h-7 ipad:h-11 items-center rounded-md pr-1 transition-[background-color] duration-fast", drop === "over" && "bg-primary/15")}
         >
           <button
             data-tree-row
@@ -356,7 +356,7 @@ declare global {
 }
 
 const ROW =
-  "group/row relative flex h-7 w-full min-w-0 items-center gap-2 rounded-md pr-2 text-left text-control outline-none transition-[background-color,color] duration-fast hover:bg-surface-hover focus-inset"
+  "group/row relative flex h-7 ipad:h-11 w-full min-w-0 items-center gap-2 rounded-md pr-2 text-left text-control outline-none transition-[background-color,color] duration-fast hover:bg-surface-hover focus-inset"
 const ROW_ACTIVE = "bg-accent text-foreground hover:bg-accent"
 
 function SectionRow({
@@ -591,7 +591,7 @@ function FolderRow({
       {open && expandable && (
         <div role="group" className="flex flex-col gap-px">
           {children === undefined ? (
-            <span className="h-7 animate-pulse" style={{ marginLeft: 8 + level * 14 }} />
+            <span className="h-7 ipad:h-11 animate-pulse" style={{ marginLeft: 8 + level * 14 }} />
           ) : children === "error" ? (
             <span className="py-1 text-xs text-muted-foreground" style={{ paddingLeft: 8 + level * 14 + 22 }}>
               Can’t read this folder

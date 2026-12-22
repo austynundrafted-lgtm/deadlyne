@@ -298,7 +298,9 @@ export function ExportDialog() {
               </Collapsible>
             </FieldGroup>
 
-            <DialogFooter className="mt-6">
+            {/* iPad: the buttons stay at the bottom of the dialog while the options scroll under them. -bottom-4 meets the
+                dialog's edge past its p-4 padding; the footer is solid there, not the see-through tint. */}
+            <DialogFooter className="mt-6 ipad:sticky ipad:-bottom-4 ipad:z-10 ipad:bg-popover ipad:bg-[linear-gradient(var(--surface-inset),var(--surface-inset))]">
               <Button type="button" variant="outline" onClick={close}>
                 Cancel
               </Button>
