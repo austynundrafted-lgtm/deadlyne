@@ -13,8 +13,8 @@
 //! written into the shoot folder itself, so they travel with it; nothing is ever overwritten.
 //! Linked documents stay where they are and are only remembered by the interface.
 
-use crate::folder::{IMAGE_EXTS, RAW_EXTS};
-use crate::{fileops, jobs, xmp};
+use crate::folder::{self, PhotoEntry, IMAGE_EXTS, RAW_EXTS};
+use crate::{develop, fileops, images, jobs, rotate, xmp};
 use md5::{Digest, Md5};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -376,6 +376,109 @@ pub async fn folder_stats(paths: Vec<String>) -> Vec<FolderStats> {
     jobs::blocking(move || paths.par_iter().map(|p| stats(p)).collect()).await
 }
 
+// MARK: - Home
+
+/// How far the review of a folder's photos has come.
+#[derive(Serialize, Default, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum Review {
+    #[default]
+    New,
+    Partway,
+    Done,
+}
+
+/// A photo as Home draws it: turned and adjusted the way the contact sheet shows it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Frame {
+    pub path: String,
+    pub orientation: u32,
+    pub adjust: develop::Adjust,
+}
+
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ShootFrames {
+    /// The folder the photos are in: the shoot itself, or one inside it when it has none of its own.
+    pub folder: String,
+    pub review: Review,
+    /// The first photo is taller than it is wide.
+    pub vertical: bool,
+    pub photos: Vec<Frame>,
+}
+
+struct Picked {
+    folder: String,
+    review: Review,
+    photos: Vec<PhotoEntry>,
+}
+
+/// Most folders to look through for a shoot that keeps its photos in subfolders.
+const FRAME_FOLDERS: usize = 60;
+
+/// Up to `count` photos from where the review stopped, else from the start. Near the end of a
+/// shoot the photos before it fill the rest, nearest first. `None` when there are no photos.
+fn pick_frames(dir: &Path, count: usize, depth: usize, folders_left: &mut usize) -> Option<Picked> {
+    *folders_left = folders_left.checked_sub(1)?;
+    let mut photos = folder::scan(dir).unwrap_or_default();
+    if photos.is_empty() {
+        // Photos kept in subfolders (one per card, say): the folder being reviewed, else the
+        // first not started, else the first.
+        if depth >= MAX_DEPTH {
+            return None;
+        }
+        let mut best: Option<Picked> = None;
+        for sub in contents(dir).map(|c| c.subfolders).unwrap_or_default() {
+            let Some(found) = pick_frames(Path::new(&sub.path), count, depth + 1, folders_left) else { continue };
+            if found.review == Review::Partway {
+                return Some(found);
+            }
+            if best.as_ref().is_none_or(|b| b.review == Review::Done && found.review == Review::New) {
+                best = Some(found);
+            }
+        }
+        return best;
+    }
+    let folder = normalize(&dir.to_string_lossy());
+    let keys: Vec<String> = photos.iter().map(|p| photo_key(Path::new(&p.name))).collect();
+    let (review, start) = with_entry(&folder, |e| {
+        let Some(first_new) = keys.iter().position(|k| !e.viewed.contains(k)) else { return (Review::Done, 0) };
+        if !keys.iter().any(|k| e.viewed.contains(k)) {
+            return (Review::New, 0);
+        }
+        (Review::Partway, e.last.as_ref().and_then(|last| keys.iter().position(|k| k == last)).unwrap_or(first_new))
+    });
+    let from = start.min(photos.len().saturating_sub(count));
+    photos.truncate(start + count);
+    photos.drain(..from);
+    photos.rotate_left(start - from);
+    let shown = photos.len() - (start - from);
+    photos[shown..].reverse();
+    Some(Picked { folder, review, photos })
+}
+
+fn frames(dir: &Path, count: usize) -> ShootFrames {
+    let _access = crate::data::access(dir).ok();
+    let Some(picked) = pick_frames(dir, count, 0, &mut FRAME_FOLDERS.clone()) else { return ShootFrames::default() };
+    ShootFrames {
+        folder: picked.folder,
+        review: picked.review,
+        vertical: picked.photos.first().is_some_and(|p| images::is_vertical(Path::new(&p.id))),
+        photos: picked
+            .photos
+            .par_iter()
+            .map(|p| Frame { path: p.id.clone(), orientation: rotate::effective(Path::new(&p.id)), adjust: folder::adjust_of(p) })
+            .collect(),
+    }
+}
+
+/// The photos Home shows for a shoot, first the one it opens on.
+#[tauri::command]
+pub async fn shoot_frames(path: String, count: usize) -> ShootFrames {
+    jobs::blocking(move || frames(Path::new(&normalize(&path)), count.clamp(1, 24))).await
+}
+
 // MARK: - Folder contents
 
 #[derive(Serialize, Clone)]
@@ -651,6 +754,72 @@ mod tests {
         let c = contents(&root).unwrap();
         assert_eq!(c.subfolders.len(), 1);
         assert_eq!(c.documents.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), ["brief.pdf"]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn picked(dir: &Path, count: usize) -> (String, Review, Vec<String>) {
+        let p = pick_frames(dir, count, 0, &mut FRAME_FOLDERS.clone()).unwrap();
+        let last = |s: &str| Path::new(s).file_stem().unwrap().to_string_lossy().to_string();
+        (last(&p.folder), p.review, p.photos.iter().map(|p| last(&p.name)).collect())
+    }
+
+    #[test]
+    fn home_frames_start_where_the_review_stopped() {
+        let root = scratch("frames");
+        for n in 1..=12 {
+            std::fs::write(root.join(format!("A_{n}.CR3")), b"x").unwrap();
+            std::fs::write(root.join(format!("A_{n}.JPG")), b"x").unwrap();
+        }
+        let path = root.to_string_lossy().to_string();
+        let at = |count| {
+            let (_, review, names) = picked(&root, count);
+            (review, names.join(" "))
+        };
+        // Not started: the first photos, a pair counted once, A_2 before A_10.
+        assert_eq!(at(5), (Review::New, "A_1 A_2 A_3 A_4 A_5".into()));
+        // Partway: from the photo it stopped on.
+        with_entry(&path, |e| {
+            e.viewed.extend((1..=4).map(|n| format!("a_{n}")));
+            e.last = Some("a_4".into());
+        });
+        assert_eq!(at(5), (Review::Partway, "A_4 A_5 A_6 A_7 A_8".into()));
+        assert_eq!(at(1), (Review::Partway, "A_4".into()));
+        // Near the end, the photos before it fill the rest, nearest first.
+        with_entry(&path, |e| e.last = Some("a_11".into()));
+        assert_eq!(at(5), (Review::Partway, "A_11 A_12 A_10 A_9 A_8".into()));
+        // The photo it stopped on is gone: the first one not viewed yet.
+        with_entry(&path, |e| e.last = Some("gone_99".into()));
+        assert_eq!(at(3), (Review::Partway, "A_5 A_6 A_7".into()));
+        // Finished: back to the start. A shoot smaller than the sheet gives what it has.
+        with_entry(&path, |e| e.viewed.extend((1..=12).map(|n| format!("a_{n}"))));
+        assert_eq!(at(3), (Review::Done, "A_1 A_2 A_3".into()));
+        assert_eq!(picked(&root, 24).2.len(), 12);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn home_frames_look_inside_a_shoot_kept_in_subfolders() {
+        let root = scratch("frames-inside");
+        assert!(frames(&root, 5).photos.is_empty(), "an empty folder has none");
+        assert!(frames(&root.join("gone"), 5).photos.is_empty(), "nor does a missing one");
+        for (folder, photo) in [("Card 1", "B_1.JPG"), ("Card 2", "C_1.JPG"), ("Card 2", "C_2.JPG"), ("Card 3", "D_1.JPG")] {
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+            std::fs::write(root.join(folder).join(photo), b"x").unwrap();
+        }
+        let at = || {
+            let (folder, review, _) = picked(&root, 5);
+            (folder, review)
+        };
+        let view = |folder: &str, key: &str| with_entry(&root.join(folder).to_string_lossy(), |e| e.viewed.insert(key.into()));
+        assert_eq!(at(), ("Card 1".into(), Review::New));
+        // A finished card gives way to the next one to start, and both to the one being reviewed.
+        view("Card 1", "b_1");
+        assert_eq!(at(), ("Card 2".into(), Review::New));
+        view("Card 2", "c_1");
+        assert_eq!(at(), ("Card 2".into(), Review::Partway));
+        view("Card 2", "c_2");
+        view("Card 3", "d_1");
+        assert_eq!(at(), ("Card 1".into(), Review::Done));
         let _ = std::fs::remove_dir_all(&root);
     }
 

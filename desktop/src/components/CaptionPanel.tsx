@@ -268,7 +268,7 @@ function CaptionInput({ field, targets, disabled, multiline, rows = 5, maxLength
       </div>
       {multiline ? <Textarea {...props} rows={rows} className={cn("resize-y", rows > 2 ? "min-h-28" : "min-h-14")} /> : <Input {...props} />}
       {tooLong ? (
-        <FieldDescription className="text-xs text-(--workspace-photos)">
+        <FieldDescription className="text-xs text-(--photos-ink)">
           Legacy IPTC keeps the first {iimLimit} characters, so older wire systems will see it cut off. XMP keeps it all.
         </FieldDescription>
       ) : (
@@ -287,7 +287,7 @@ function CodeStatus() {
       onClick={() => useStore.getState().setWorkspace("codes")}
       title="Manage lookup files in Codes"
     >
-      <span className={cn("size-1.5 rounded-full", table.size ? "bg-(--workspace-codes)" : "bg-muted-foreground/40")} />
+      <span className={cn("size-1.5 rounded-full", table.size ? "bg-(--codes-ink)" : "bg-muted-foreground/40")} />
       <span className="truncate">
         {table.size ? `${plural(table.size, "code")} ready · ${active.map((l) => l.name).join(", ")}` : "No code replacements are on"}
       </span>
@@ -313,8 +313,8 @@ function HelpPopover() {
       <PopoverContent align="end" className="w-80 text-sm">
         <p className="font-medium">Codes</p>
         <p className="mt-1 text-muted-foreground">
-          Type <code className="text-(--workspace-codes)">{d}code{d}</code> and it becomes the text from your lookup file.
-          Add <code className="text-(--workspace-codes)">#2</code> before the closing {d} for another column.
+          Type <code className="text-(--codes-ink)">{d}code{d}</code> and it becomes the text from your lookup file.
+          Add <code className="text-(--codes-ink)">#2</code> before the closing {d} for another column.
         </p>
         <p className="mt-3 font-medium">Variables</p>
         <p className="mt-1 text-muted-foreground">Filled in per photo when saved:</p>

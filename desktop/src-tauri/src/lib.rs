@@ -25,6 +25,7 @@ mod store_bridge;
 mod mac_store;
 mod raw;
 mod rotate;
+mod theme;
 mod xmp;
 
 #[derive(serde::Deserialize)]
@@ -79,6 +80,7 @@ pub fn run() {
         .setup(|app| {
             data::setup(app.handle())?;
             native::setup(app.handle());
+            theme::restore(app.handle());
             Ok(())
         })
         .register_asynchronous_uri_scheme_protocol("thumb", |_ctx, request, responder| {
@@ -95,9 +97,10 @@ pub fn run() {
             ingest::memory_cards, ingest::inspect_source, ingest::free_space, ingest::start_ingest, ingest::cancel_ingest,
             ftp::ftp_set_password, ftp::ftp_has_password, ftp::ftp_test, ftp::ftp_send, ftp::ftp_cancel,
             library::viewing_load, library::viewing_mark, library::viewing_reset, library::viewing_transfer, library::viewing_relocate,
-            library::folder_stats, library::folder_contents, library::docs_info, library::add_documents, library::move_documents,
+            library::folder_stats, library::shoot_frames, library::folder_contents, library::docs_info, library::add_documents, library::move_documents,
             library::create_folder, library::rename_path, library::trash_path, library::quick_look,
             native::take_opened_paths, native::start_dictation, native::open_in_lightroom, native::menu_state, native::menu_recents,
+            theme::set_theme,
             store_bridge::store_pick, store_bridge::store_restore_access, store_bridge::store_authorize, store_bridge::store_import_data])
         .build(tauri::generate_context!())
         .expect("error while building Deadlyne");

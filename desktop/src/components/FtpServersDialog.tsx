@@ -242,7 +242,7 @@ function ServerForm({ server, isNew, onDone }: { server: FtpServer; isNew: boole
             current={test.state}
             icons={{
               testing: <Loader2 className="size-4 animate-spin" />,
-              ok: <CircleCheck className="size-4 text-(--workspace-codes)" />,
+              ok: <CircleCheck className="size-4 text-(--codes-ink)" />,
               failed: <CircleX className="size-4" />,
             }}
           />

@@ -580,7 +580,7 @@ function FolderRow({
             style={{ paddingLeft: 8 + (level - 1) * 14 }}
           >
             <Disclosure open={open} visible={expandable} onToggle={() => toggle?.(key)} />
-            <Icon className={cn("size-4 shrink-0", missing ? "text-(--label-yellow)" : active || containsOpen ? "text-primary-readable" : "text-muted-foreground")} />
+            <Icon className={cn("size-4 shrink-0", missing ? "text-(--warning-ink)" : active || containsOpen ? "text-primary-readable" : "text-muted-foreground")} />
             <span className={cn("min-w-0 flex-1 truncate", missing && "text-muted-foreground")}>{label}</span>
             {folderLabel && <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: labelColor(folderLabel) }} role="img" aria-label={`${folderLabel} label`} />}
             {total > 0 && <span className="shrink-0 text-caption text-muted-foreground tabular-nums">{total.toLocaleString()}</span>}

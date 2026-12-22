@@ -10,6 +10,7 @@ function Progress({
   return (
     <ProgressPrimitive.Root
       data-slot="progress"
+      value={value}
       className={cn(
         "relative flex h-1 w-full items-center overflow-x-hidden rounded-full bg-well shadow-[inset_0_1px_1px_var(--well-shade)]",
         className

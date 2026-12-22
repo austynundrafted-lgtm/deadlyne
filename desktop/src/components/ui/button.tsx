@@ -14,7 +14,7 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "border-[color-mix(in_oklab,var(--primary)_58%,black)] bg-primary text-primary-foreground sheen-cap shadow-cap hover:bg-primary-hover aria-expanded:sheen-pressed aria-expanded:shadow-pressed",
+          "border-[color-mix(in_oklab,var(--primary)_var(--cap-edge),black)] bg-primary text-primary-foreground sheen-cap shadow-cap hover:bg-primary-hover aria-expanded:sheen-pressed aria-expanded:shadow-pressed",
         outline: cn(RAISED, "bg-control-surface text-foreground hover:bg-control-surface-hover aria-expanded:bg-control-surface"),
         secondary: cn(RAISED, "bg-secondary text-secondary-foreground hover:bg-secondary-hover aria-expanded:bg-secondary"),
         ghost:

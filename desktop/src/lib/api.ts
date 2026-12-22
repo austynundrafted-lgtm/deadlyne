@@ -223,6 +223,30 @@ export const previewUrl = (path: string, adjust?: Adjust | null, edge?: number) 
 
 export const previewOrientation = (path: string) => invoke<number>("preview_orientation", { path })
 
+// MARK: - Home
+
+/** A photo as Home draws it: turned and adjusted the way the contact sheet shows it. */
+export interface Frame {
+  path: string
+  orientation: number
+  adjust: Adjust
+}
+export interface ShootFrames {
+  /** The folder the photos are in: the shoot itself, or one inside it when it has none of its own. */
+  folder: string
+  review: "new" | "partway" | "done"
+  /** The first photo is taller than it is wide. */
+  vertical: boolean
+  /** From where the review stopped, else from the start. Empty when the shoot has no photos. */
+  photos: Frame[]
+}
+export const shootFrames = (path: string, count: number) => invoke<ShootFrames>("shoot_frames", { path, count })
+
+/** A frame's thumbnail, the camera's own little preview, or one at least `size` px on its long edge.
+ *  The orientation is in the URL so a photo turned since isn't drawn from the webview's cache. */
+export const frameUrl = (f: Frame, size?: "tiny" | number) =>
+  `${convertFileSrc(f.path, "thumb")}${query(size === "tiny" ? "tiny" : size ? `edge=${size}` : "", `o=${f.orientation}`, adjParam(f.adjust))}`
+
 // MARK: - Files
 
 /** Which half of a RAW+JPEG pair copy/move/trash act on. */

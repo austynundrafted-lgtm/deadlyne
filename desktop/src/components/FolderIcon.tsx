@@ -58,8 +58,8 @@ export function FolderIcon({ kind = "folder", size = 72, selected, dropTarget, d
         )}
       </defs>
 
-      {/* Soft contact shadow */}
-      {detailed && <ellipse cx="40" cy="60" rx="30" ry="2.6" fill="#000" opacity="0.55" filter={`url(#${id}s)`} />}
+      {/* Soft contact shadow; a missing folder is only an outline, so it has none */}
+      {detailed && !missing && <ellipse cx="40" cy="60" rx="30" ry="2.6" fill="var(--icon-shadow)" opacity="0.55" filter={`url(#${id}s)`} />}
 
       {/* A second folder peeking out behind: collections */}
       {kind === "collection" && (

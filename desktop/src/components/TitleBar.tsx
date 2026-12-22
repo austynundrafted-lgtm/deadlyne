@@ -1,8 +1,7 @@
 // The one bar at the top: workspace tabs on the left, the current shoot's controls on the right.
 // On macOS it sits in the title bar beside the window buttons (titleBarStyle "Overlay").
-import { Filter, FolderOpen, FolderOutput, House, Images, MessageSquareText, MoreHorizontal, Search, TextCursorInput, X } from "lucide-react"
+import { Filter, FolderOutput, House, Images, MessageSquareText, MoreHorizontal, Search, TextCursorInput, X } from "lucide-react"
 import { useShallow } from "zustand/react/shallow"
-import logo from "@/assets/logo.png"
 import { FILE_SCOPES, LABELS, type FileScope } from "@/lib/api"
 import { isMac, labelColor, mod, openLabel, revealLabel, trashAction } from "@/lib/format"
 import { cn, TONE } from "@/lib/utils"
@@ -25,10 +24,12 @@ import { Kbd } from "@/components/ui/kbd"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { askTrash, copyOrMove, openExport, openFolderDialog, openTargets, revealTarget, sendToLightroom } from "@/lib/actions"
+import { askTrash, copyOrMove, openExport, openTargets, revealTarget, sendToLightroom } from "@/lib/actions"
 import { commands } from "@/lib/commands"
 import { Input } from "@/components/ui/input"
 import { useUI } from "@/ui"
+import { AccountMenu } from "@/components/AccountMenu"
+import { Logo } from "@/components/Logo"
 import { SendQueue } from "@/components/SendDialog"
 
 const WORKSPACES: { value: Workspace; label: string; icon: typeof House; key: string }[] = [
@@ -50,7 +51,8 @@ export function TitleBar() {
       data-tauri-drag-region
       className={cn("flex h-titlebar shrink-0 items-center gap-3 border-b surface-bar pr-3 pl-(--titlebar-inset) ipad:h-14", isMac && "mac-titlebar", culling && "max-[899px]:gap-1")}
     >
-      <img src={logo} alt="" className="pointer-events-none size-6" draggable={false} />
+      {/* The controls close up in a narrow window; the logo keeps its distance from the tabs. */}
+      <Logo className={cn("pointer-events-none size-6", culling && "max-[899px]:mr-2")} />
 
       <Tabs value={workspace} onValueChange={(v) => setWorkspace(v as Workspace)}>
         <TabsList aria-label="Workspaces">
@@ -62,7 +64,7 @@ export function TitleBar() {
                   id={`workspace-tab-${value}`}
                   aria-controls={`workspace-${value}`}
                   aria-label={label}
-                  className="gap-1.5 px-3 chosen:border-[color-mix(in_oklab,var(--tab)_58%,black)] chosen:bg-(--tab) chosen:text-(--tab-fg) chosen:sheen-cap chosen:shadow-cap chosen:hover:text-(--tab-fg)"
+                  className="gap-1.5 px-3 chosen:border-[color-mix(in_oklab,var(--tab)_var(--cap-edge),black)] chosen:bg-(--tab) chosen:text-(--tab-fg) chosen:sheen-cap chosen:shadow-cap chosen:hover:text-(--tab-fg)"
                   style={{
                     ["--tab" as string]: `var(--workspace-${value})`,
                     ["--tab-fg" as string]: "var(--workspace-foreground)",
@@ -80,6 +82,9 @@ export function TitleBar() {
         </TabsList>
       </Tabs>
 
+      {/* An open shoot's own controls need the room. */}
+      {!inFolder && <AccountMenu />}
+
       <div data-tauri-drag-region className="flex min-w-0 flex-1 items-center justify-center" />
 
       {inFolder && <PhotoSearch placeholder={culling ? "Search" : folderTab === "documents" ? "Search documents" : "Search folders"} />}
@@ -95,20 +100,7 @@ export function TitleBar() {
         </>
       )}
 
-      <SendQueue />
-
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button variant="ghost" size="sm" className="shrink-0" aria-label="Open a shoot" onClick={openFolderDialog}>
-            <FolderOpen />
-            {/* Beside a contact sheet's controls, a compact window keeps the icon and gives up the word (like Export and Captions). */}
-            <span className={cn(culling && "hidden min-[1280px]:inline")}>Open</span>
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent>
-          Open a shoot <Kbd>{mod}O</Kbd>
-        </TooltipContent>
-      </Tooltip>
+      <SendQueue compact={culling} />
     </header>
   )
 }
@@ -379,7 +371,7 @@ function CaptionToggle() {
           size="sm"
           aria-pressed={captionPanel}
           aria-label="Captions"
-          className={cn("shrink-0", captionPanel && "bg-(--workspace-photos)/12 text-(--workspace-photos) shadow-pressed hover:bg-(--workspace-photos)/16 hover:text-(--workspace-photos)")}
+          className={cn("shrink-0", captionPanel && "bg-(--workspace-photos)/12 text-(--photos-ink) shadow-pressed hover:bg-(--workspace-photos)/16 hover:text-(--photos-ink)")}
           onClick={() => setCaptionPanel(!captionPanel)}
         >
           <MessageSquareText />

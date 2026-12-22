@@ -95,7 +95,7 @@ export async function transferSelectionHere(destination: string, moveFiles: bool
  * Opens a shoot from the library, Home or the sidebar. One whose folder has gone missing gets a
  * plain explanation and a way to find it, instead of a file-system error and a trip to another screen.
  */
-export async function openShoot(path: string, origin?: LibrarySection) {
+export async function openShoot(path: string, origin?: LibrarySection, at: { tab?: "photos"; select?: string; shoot?: string } = {}) {
   // One message per folder: asking again replaces it, and it goes away once the folder opens.
   const message = `missing:${path.replace(/[\\/]+$/, "")}`
   if (await stillMissing(path)) {
@@ -108,14 +108,14 @@ export async function openShoot(path: string, origin?: LibrarySection) {
         // Opening it was the point: carry on once it's found.
         onClick: async () => {
           const found = await locateFolder(path)
-          if (found) await useStore.getState().openFolder(found, { origin })
+          if (found) await useStore.getState().openFolder(found, { origin, ...at })
         },
       },
     })
     return
   }
   toast.dismiss(message)
-  return useStore.getState().openFolder(path, { origin })
+  return useStore.getState().openFolder(path, { origin, ...at })
 }
 
 /** True when the library already shows this folder as missing and a fresh look agrees (its drive may be back). */
@@ -128,10 +128,10 @@ async function stillMissing(path: string) {
   return !!now && !now.exists
 }
 
-/** Opens a shoot and picks up where the review stopped. */
-export async function resumeShoot(path: string, origin?: LibrarySection) {
+/** Opens a shoot (or the folder inside `shoot` being reviewed) and picks up where the review stopped. */
+export async function resumeShoot(path: string, origin?: LibrarySection, shoot?: string) {
   const s = useStore.getState()
-  if (!s.folder || !samePath(s.folder, path)) await s.openFolder(path, { origin, tab: "photos" })
+  if (!s.folder || !samePath(s.folder, path)) await openShoot(path, origin, { tab: "photos", shoot })
   if (useStore.getState().folder && samePath(useStore.getState().folder!, path)) continueReviewing()
 }
 

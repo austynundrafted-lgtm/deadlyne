@@ -43,6 +43,7 @@
     --color-control-surface: var(--control-surface);
     --color-control-surface-hover: var(--control-surface-hover);
     --color-well: var(--well);
+    --color-field: var(--field);
     --color-cut: var(--edge-cut);
     --color-hairline: var(--edge-hairline);
     --font-heading: var(--font-sans);
@@ -114,7 +115,7 @@
 }
 
 :root {
-    /* Deadlyne is dark-only: pro photo tools stay dark so photos read accurately. */
+    /* Dark, the theme Deadlyne starts in. The light theme below changes these values and nothing else. */
     color-scheme: dark;
     --background: #1b1b1b;
     --foreground: #f0f0f0;
@@ -181,6 +182,7 @@
          3 floating  --popover               dialogs, menus, popovers
          4 chosen    --primary, --workspace-* on a cap, or as a tint and ink on a raised segment */
     --well: #161616;
+    --field: var(--well);
     --well-shade: rgb(0 0 0 / 0.5);
     --edge-cut: var(--border);
     --edge-hairline: rgb(255 255 255 / 0.08);
@@ -209,11 +211,104 @@
     --workspace-home: #ff3d00;
     --workspace-photos: #ffbd4d;
     --workspace-codes: #59e673;
+    /* The same colors as words and icons (ink), and as selection rings and stars (mark). On dark the
+       fill does both jobs; on light it's too pale to read, so these are deeper. */
+    --home-ink: var(--workspace-home);
+    --photos-ink: var(--workspace-photos);
+    --photos-mark: var(--workspace-photos);
+    --codes-ink: var(--workspace-codes);
+    --warning-ink: var(--label-yellow);
+    --ok-ink: var(--label-green);
+    /* How much of its color a chosen segment takes, and the edge of a colored control keeps. */
+    --tone-strength: 14%;
+    --cap-edge: 58%;
+    /* The smallest things that need their own value per theme: lines between table cells (drawn twice
+       where cells meet), the shadow under a folder or document, and the arrows beside quiet text. */
+    --cell-line: var(--border);
+    --icon-shadow: #000000;
+    --faint: 60%;
     --label-red: #ed4545;
     --label-yellow: #facc33;
     --label-green: #4dc766;
     --label-blue: #478cf7;
     --label-purple: #a86bed;
+}
+
+/* The light theme (lib/theme.ts sets the class): the same materials under the same light. Surfaces
+   keep their order, from the canvas behind the photos to the controls, and stay neutral so photos
+   read true. Every shape, shadow and state is shared with dark. */
+.light {
+    color-scheme: light;
+    --background: #e6e6e6;
+    --foreground: #1b1b1b;
+    --card: #ffffff;
+    --card-foreground: #1b1b1b;
+    --popover: #ffffff;
+    --popover-foreground: #1b1b1b;
+    --primary-readable: #b42c00;
+    --secondary: #ffffff;
+    --secondary-foreground: #1b1b1b;
+    --secondary-hover: #f4f4f4;
+    --muted: #e0e0e0;
+    --muted-foreground: #595959;
+    --accent: #dcdcdc;
+    --accent-foreground: #1b1b1b;
+    --destructive: #a01a14;
+    --border: rgb(0 0 0 / 0.14);
+    --input: #7d7d7d;
+    --ring: #e63600;
+    --sidebar: #f2f2f2;
+    --sidebar-foreground: #1b1b1b;
+    --sidebar-accent: #dcdcdc;
+    --sidebar-accent-foreground: #1b1b1b;
+    --sidebar-ring: #e63600;
+
+    --bar: #f0f0f0;
+    --panel: #f2f2f2;
+    --surface-hover: rgb(0 0 0 / 0.05);
+    --surface-inset: rgb(0 0 0 / 0.08);
+    --photo-canvas: rgb(0 0 0 / 0.07);
+    --preview-canvas: rgb(0 0 0 / 0.07);
+    --overlay: rgb(0 0 0 / 0.3);
+    --control-thumb: #ffffff;
+    --control-surface: #ffffff;
+    --control-surface-hover: #f4f4f4;
+    --floating-shadow: rgb(0 0 0 / 0.3);
+    --review-ember: #ffc9b8;
+    --review-empty: rgb(0 0 0 / 0.12);
+
+    --well: #e0e0e0;
+    /* White, or a field would look switched off. */
+    --field: #ffffff;
+    --well-shade: rgb(0 0 0 / 0.16);
+    --edge-cut: rgb(0 0 0 / 0.2);
+    --edge-hairline: rgb(0 0 0 / 0.1);
+    --edge-hairline-hover: rgb(0 0 0 / 0.22);
+    --edge-light: rgb(255 255 255 / 0.9);
+    --edge-light-faint: rgb(255 255 255 / 0.6);
+    --edge-light-cap: rgb(255 255 255 / 0.45);
+    --contact: rgb(0 0 0 / 0.18);
+    --contact-faint: rgb(0 0 0 / 0.1);
+    --sheen-raised: linear-gradient(to bottom, rgb(255 255 255 / 0.5), rgb(255 255 255 / 0) 55%, rgb(0 0 0 / 0.04));
+    --sheen-pressed: linear-gradient(to bottom, rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.05) 55%, rgb(0 0 0 / 0.03));
+    --sheen-bar: linear-gradient(to bottom, rgb(255 255 255 / 0.4), rgb(0 0 0 / 0.02));
+
+    --home-ink: #b42c00;
+    --photos-ink: #855200;
+    --photos-mark: #b87400;
+    --codes-ink: #176b2c;
+    --warning-ink: #855200;
+    --ok-ink: #1a6b34;
+    --tone-strength: 34%;
+    --cap-edge: 82%;
+    --cell-line: #c6c6c6;
+    --icon-shadow: rgb(0 0 0 / 0.45);
+    --faint: 78%;
+    --label-red: #d93636;
+    --label-yellow: #d9a400;
+    --label-green: #2fa84a;
+    --label-blue: #2f74e0;
+    --label-purple: #8e4fd6;
 }
 
 /* Leave room for macOS traffic lights without duplicating pixel values in components. */
@@ -268,13 +363,18 @@
 /* A chosen segment keeps its neutral raised face and takes its color as a tint: set --tone on it
    (tone-photos, tone-codes, tone-home) and use text-(--tone) for the ink. No tone, no tint. */
 @utility sheen-segment {
-  --tone-tint: color-mix(in oklab, var(--tone, transparent) 14%, transparent);
+  --tone-tint: color-mix(in oklab, var(--tone-fill, transparent) var(--tone-strength), transparent);
   background-image: linear-gradient(var(--tone-tint), var(--tone-tint)), var(--sheen-raised);
 }
-@utility tone-home { --tone: var(--workspace-home); }
-@utility tone-photos { --tone: var(--workspace-photos); }
-@utility tone-codes { --tone: var(--workspace-codes); }
+@utility tone-home { --tone: var(--home-ink); --tone-fill: var(--workspace-home); }
+@utility tone-photos { --tone: var(--photos-ink); --tone-fill: var(--workspace-photos); }
+@utility tone-codes { --tone: var(--codes-ink); --tone-fill: var(--workspace-codes); }
 @utility max-h-dialog { max-height: calc(100dvh - 2 * var(--spacing-dialog-gutter) - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+/* Home's column: as wide as lets the latest shoot and a row of recent ones share the window. The
+   photos take half the width in height; the two buttons, names, heading and gaps take 20.5rem. */
+@utility max-w-home {
+  max-width: clamp(58rem, (100dvh - var(--spacing-titlebar) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 20.5rem) * 2, 130rem);
+}
 @utility max-w-dialog { max-width: calc(100vw - 2 * var(--spacing-dialog-gutter)); }
 /* The narrow-window library flyout hangs just under the title bar and stops just short of the window's bottom edge. */
 @utility h-flyout { height: calc(100dvh - var(--spacing-titlebar) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--spacing) * 3); }

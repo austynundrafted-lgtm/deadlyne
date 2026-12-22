@@ -134,12 +134,15 @@ export default function App() {
           </div>
           {dropping && (
             <div className="pointer-events-none absolute inset-3 z-50 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-primary/10 text-sm font-medium">
-              {dropping === "documents" ? <FileInput className="mr-2 size-5" /> : <FolderInput className="mr-2 size-5" />}
-              {dropping === "rosters"
-                ? "Drop to import these rosters"
-                : dropping === "documents"
-                  ? `Drop to add to ${folderTitle(useStore.getState().folder!)}`
-                  : "Drop to open this shoot"}
+              {/* On its own plate: it can land on top of photos. */}
+              <div className="flex items-center gap-2 rounded-lg bg-popover px-4 py-2.5 shadow-floating">
+                {dropping === "documents" ? <FileInput className="size-5" /> : <FolderInput className="size-5" />}
+                {dropping === "rosters"
+                  ? "Drop to import these rosters"
+                  : dropping === "documents"
+                    ? `Drop to add to ${folderTitle(useStore.getState().folder!)}`
+                    : "Drop to open this shoot"}
+              </div>
             </div>
           )}
         </main>

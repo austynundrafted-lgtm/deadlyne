@@ -413,7 +413,7 @@ const PhotoCard = memo(function PhotoCard({ photo: p, width, selected, focused, 
       className={cn(
         "group/card relative flex shrink-0 flex-col overflow-hidden rounded-md bg-card shadow-edge",
         // Amber means selected and nothing else: tag and stars stay neutral, so the three read apart.
-        selected ? "bg-accent ring-2 ring-(--workspace-photos) ring-offset-2 ring-offset-background" : "hover:shadow-edge-hover",
+        selected ? "bg-accent ring-2 ring-(--photos-mark) ring-offset-2 ring-offset-background" : "hover:shadow-edge-hover",
         focused && selected && "ring-3",
         drop === "over" && "ring-2 ring-primary ring-offset-2 ring-offset-background",
         className,
@@ -618,7 +618,7 @@ function StatusBar() {
         {shown < photos.length ? (
           <>
             {shown.toLocaleString()} of {plural(photos.length, "photo")}
-            <Button variant="ghost" size="xs" className="-my-1 h-5 px-1.5 text-xs text-(--workspace-photos) hover:text-(--workspace-photos)" onClick={() => useStore.getState().clearFilters()}>
+            <Button variant="ghost" size="xs" className="-my-1 h-5 px-1.5 text-xs text-(--photos-ink) hover:text-(--photos-ink)" onClick={() => useStore.getState().clearFilters()}>
               Show all
             </Button>
           </>

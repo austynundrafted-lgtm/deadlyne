@@ -114,8 +114,9 @@ interface State {
   showSection: (section: LibrarySection) => void
   setFolderTab: (tab: FolderTab) => void
   /** `select`: a file in the folder (RAW or JPG) whose photo should be in focus, instead of the first frame. */
-  openFolder: (path: string, opts?: { origin?: LibrarySection; tab?: FolderTab; select?: string }) => Promise<void>
-  switchShoot: (path: string) => void
+  /** `shoot`: the shoot this folder is opened for, when it's one inside it. */
+  openFolder: (path: string, opts?: { origin?: LibrarySection; tab?: FolderTab; select?: string; shoot?: string }) => Promise<void>
+  switchShoot: (path: string, shoot?: string) => void
   closeShoot: (path: string) => void
   /** Re-reads the open folder's subfolders and documents (after adding files, a new folder…). */
   refreshContents: () => Promise<void>
@@ -316,7 +317,7 @@ export const useStore = create<State>((set, get) => ({
     if (current.openingShoot) return
     const existing = current.shootTabs.find((tab) => samePath(tab.path, path))
     if (existing && (existing.path !== current.activeShoot || current.librarySection)) {
-      get().switchShoot(existing.path)
+      get().switchShoot(existing.path, opts?.shoot)
       if (opts?.select && get().activeShoot === existing.path) {
         const photo = get().photos.find((p) => p.id === opts.select || p.raw === opts.select || p.jpeg === opts.select)
         if (photo) get().click(photo.id, {})
@@ -359,7 +360,7 @@ export const useStore = create<State>((set, get) => ({
         folderTab: initialTab ?? (initialContents.subfolders.length ? "folders" : "photos"),
       })
       set((s) => ({ activeShoot: folder, shootTabs: s.shootTabs.some((tab) => samePath(tab.path, folder)) ? s.shootTabs.map((tab) => samePath(tab.path, folder) ? { path: folder, snapshot: snapshot(s) } : tab) : [...s.shootTabs, { path: folder, snapshot: snapshot(s) }] }))
-      noteRecentShoot(folder, photos.length)
+      noteRecentShoot(folder, photos.length, opts?.shoot)
       useLibrary.getState().noteOpened(folder)
 
       // The grid can request thumbnails while the library and metadata catch up.
@@ -406,18 +407,23 @@ export const useStore = create<State>((set, get) => ({
     }
   },
 
-  switchShoot: (path) => {
+  switchShoot: (path, shoot) => {
     const s = get()
     if (s.openingShoot || s.busy) return
     const tab = s.shootTabs.find((t) => t.path === path)
     if (!tab) return
-    if (s.activeShoot === path) { set({ workspace: "photos", librarySection: null }); return }
+    if (s.activeShoot === path) {
+      set({ workspace: "photos", librarySection: null })
+      void noteRecentShoot(path, s.photos.length, shoot)
+      return
+    }
     ++openGeneration
     ++contentsRevision
     const tabs = saveActiveTab(s)
     // Set viewing first so observers cannot record the new photo against the old folder.
     void useViewing.getState().load(path)
     set({ ...tab.snapshot, shootTabs: tabs, activeShoot: path, workspace: "photos", librarySection: null, loading: false })
+    void noteRecentShoot(path, get().photos.length, shoot)
   },
 
   closeShoot: (path) => {

@@ -3,7 +3,6 @@ import { HelpLinks } from "./HelpLinks"
 import { useEffect, useState } from "react"
 import { Loader2 } from "lucide-react"
 import { useShallow } from "zustand/react/shallow"
-import logo from "@/assets/logo.png"
 import { confirmSignUp, recover, resendSignUp, sendRecovery, setNewPassword, signIn, signUp, useAuth } from "@/lib/auth"
 import { isIPad, isMac } from "@/lib/format"
 import { checkDeletionStatus, deletionBusy, initAccountDeletion, leaveDeletionStatus, useAccountDeletion } from "@/lib/account-deletion"
@@ -11,6 +10,7 @@ import { useUI } from "@/ui"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { Logo } from "@/components/Logo"
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp"
 
 type Screen =
@@ -100,7 +100,7 @@ function DeletionRecovery() {
 function Header({ title, subtitle }: { title: string; subtitle: React.ReactNode }) {
   return (
     <div className="mb-8 flex flex-col items-center gap-3 text-center">
-      <img src={logo} alt="" className="size-14" draggable={false} />
+      <Logo className="size-14" />
       <div>
         <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
         <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>
