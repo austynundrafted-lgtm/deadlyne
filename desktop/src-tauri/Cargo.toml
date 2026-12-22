@@ -62,6 +62,7 @@ trash = "5"
 # sharing come from the local ipad-files plugin.
 [target.'cfg(target_os = "ios")'.dependencies]
 objc2-foundation = { version = "0.3", features = ["NSFileManager", "NSURL", "NSString", "NSError"] }
+tauri-plugin-opener = { version = "2", default-features = false }
 tauri-plugin-ipad-files = { path = "plugins/ipad-files" }
 
 [profile.release]

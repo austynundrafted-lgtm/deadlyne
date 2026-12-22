@@ -1,4 +1,5 @@
 // The sign-in gate: Deadlyne opens only for a signed-in, approved account.
+import { HelpLinks } from "./HelpLinks"
 import { useEffect, useState } from "react"
 import { Loader2 } from "lucide-react"
 import { useShallow } from "zustand/react/shallow"
@@ -73,6 +74,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
           )}
         </div>
       </main>
+      <div className="shrink-0 px-4 pb-3"><HelpLinks /></div>
     </div>
   )
 }

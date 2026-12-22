@@ -27,6 +27,28 @@ mod raw;
 mod rotate;
 mod xmp;
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum HelpPage { Privacy, Support }
+
+#[tauri::command]
+fn open_help_page(_app: tauri::AppHandle, page: HelpPage) -> Result<(), String> {
+    let url = match page {
+        HelpPage::Privacy => "https://deadlyne.vaughn.agency/privacy",
+        HelpPage::Support => "https://deadlyne.vaughn.agency/support",
+    };
+    #[cfg(target_os = "ios")]
+    {
+        use tauri_plugin_opener::OpenerExt;
+        _app.opener().open_url(url, None::<&str>).map_err(|error| error.to_string())
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        native::open_url(url);
+        Ok(())
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
@@ -50,7 +72,8 @@ pub fn run() {
     #[cfg(all(desktop, feature = "self-update"))]
     let builder = builder.plugin(tauri_plugin_process::init()).plugin(tauri_plugin_updater::Builder::new().build());
     #[cfg(target_os = "ios")]
-    let builder = builder.plugin(tauri_plugin_ipad_files::init());
+    let builder = builder.plugin(tauri_plugin_ipad_files::init())
+        .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build());
 
     let app = builder
         .setup(|app| {
@@ -64,7 +87,7 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("preview", |_ctx, request, responder| {
             images::serve(request, responder, images::Kind::Preview)
         })
-        .invoke_handler(tauri::generate_handler![folder::scan_folder, folder::load_details, images::preview_orientation, images::thumbs_wanted, rotate::rotate_photos, xmp::save_culling, captions::save_captions, develop::save_adjustments, develop::read_metadata, develop::remove_metadata,
+        .invoke_handler(tauri::generate_handler![open_help_page, folder::scan_folder, folder::load_details, images::preview_orientation, images::thumbs_wanted, rotate::rotate_photos, xmp::save_culling, captions::save_captions, develop::save_adjustments, develop::read_metadata, develop::remove_metadata,
             codes::code_lists, codes::save_code_list, codes::create_code_list, codes::import_code_lists,
             codes::rename_code_list, codes::trash_code_list, codes::code_lists_folder,
             fileops::transfer_photos, fileops::rename_photos, fileops::trash_photos, fileops::reveal, fileops::open_files,

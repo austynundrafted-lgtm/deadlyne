@@ -48,7 +48,7 @@ export function TitleBar() {
   return (
     <header
       data-tauri-drag-region
-      className={cn("flex h-titlebar shrink-0 items-center gap-3 border-b surface-bar pr-3 pl-(--titlebar-inset) ipad:h-14", isMac && "mac-titlebar")}
+      className={cn("flex h-titlebar shrink-0 items-center gap-3 border-b surface-bar pr-3 pl-(--titlebar-inset) ipad:h-14", isMac && "mac-titlebar", culling && "max-[899px]:gap-1")}
     >
       <img src={logo} alt="" className="pointer-events-none size-6" draggable={false} />
 
@@ -139,7 +139,7 @@ function PhotoFilters() {
         value={tagFilter}
         onValueChange={(v) => v && setFilter({ tagFilter: v as typeof tagFilter })}
         aria-label="Show tagged or untagged photos"
-        className="shrink-0"
+        className="hidden shrink-0 md:inline-flex"
       >
         <ToggleGroupItem value="all" className={ACTIVE}>All</ToggleGroupItem>
         <ToggleGroupItem value="tagged" className={ACTIVE}>Tagged</ToggleGroupItem>
@@ -150,7 +150,7 @@ function PhotoFilters() {
         <Tooltip>
           <TooltipTrigger asChild>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" className="shrink-0" aria-label={extra > 0 ? `Filter (${extra} active)` : "Filter"}>
+              <Button variant="ghost" size="sm" className={cn("shrink-0", tagFilter !== "all" && "max-md:bg-accent")} aria-label={extra > 0 ? `Filter (${extra} active)` : "Filter"}>
                 <Filter />
                 <span className="hidden min-[1280px]:inline">Filter</span>
                 {extra > 0 && <Badge className="h-4 min-w-4 px-1 text-micro">{extra}</Badge>}
@@ -160,6 +160,15 @@ function PhotoFilters() {
           <TooltipContent>Filter by rating, label, viewed or file type</TooltipContent>
         </Tooltip>
         <DropdownMenuContent align="end" className="w-48">
+          <div className="md:hidden">
+            <DropdownMenuLabel>Tag status</DropdownMenuLabel>
+            <DropdownMenuRadioGroup value={tagFilter} onValueChange={(v) => setFilter({ tagFilter: v as typeof tagFilter })}>
+              <DropdownMenuRadioItem value="all">All</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="tagged">Tagged</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="untagged">Untagged</DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator />
+          </div>
           <DropdownMenuLabel>Files</DropdownMenuLabel>
           <DropdownMenuRadioGroup value={fileScope} onValueChange={(v) => setFilter({ fileScope: v as FileScope })}>
             {FILE_SCOPES.map((f, i) => (

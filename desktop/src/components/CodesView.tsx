@@ -66,8 +66,8 @@ export function CodesView() {
   }
 
   return (
-    <div className="flex h-full">
-      <aside className="flex w-56 shrink-0 flex-col border-r bg-panel xl:w-64">
+    <div className="grid h-full grid-cols-[15rem_minmax(0,1fr)] grid-rows-[minmax(0,2fr)_minmax(0,3fr)] lg:flex">
+      <aside className="flex min-h-0 shrink-0 flex-col border-r bg-panel lg:w-56 xl:w-64">
         <div className="px-4 pt-4 pb-2">
           <div className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Lookup files</div>
           <div className="mt-0.5 text-xs text-muted-foreground">
@@ -98,7 +98,7 @@ export function CodesView() {
         </div>
       </aside>
 
-      <main className="min-w-0 flex-1">
+      <main className="col-start-2 row-span-2 row-start-1 min-h-0 min-w-0 flex-1">
         {!loaded ? null : selected ? (
           <Editor key={selected.fileName} list={selected} onRenamed={setSelectedName} />
         ) : (
@@ -516,7 +516,7 @@ function Inspector() {
   })
 
   return (
-    <aside className="flex w-64 shrink-0 flex-col border-l bg-panel xl:w-80">
+    <aside className="col-start-1 row-start-2 flex min-h-0 shrink-0 flex-col border-t border-r bg-panel lg:w-64 lg:border-t-0 lg:border-r-0 lg:border-l xl:w-80">
       <ScrollArea className="min-h-0 flex-1">
         <div className="flex flex-col gap-5 p-4">
           <Field orientation="horizontal" className="justify-between">

@@ -1,4 +1,5 @@
 // Home: one job — get to the photos. Ingest a card, open a shoot, or pick up a recent one.
+import { HelpLinks } from "./HelpLinks"
 import { useEffect, useState } from "react"
 import { getVersion } from "@tauri-apps/api/app"
 import { ChevronRight, FolderOpen, HardDriveDownload, Play, X } from "lucide-react"
@@ -206,7 +207,6 @@ export function HomeView() {
           <Button variant="link" size="xs" className="h-auto p-0 text-xs text-muted-foreground" onClick={() => useUI.getState().open("profile")}>
             {profile?.name || "Set up profile"}
           </Button>
-          <span>·</span>
           <AccountMenu />
           <span>·</span>
           <Button variant="link" size="xs" className="h-auto p-0 text-xs text-muted-foreground" onClick={() => useUI.getState().open("shortcuts")}>
@@ -223,6 +223,8 @@ export function HomeView() {
               </Button>
             </>
           )}
+          <span aria-hidden="true">·</span>
+          <HelpLinks />
         </footer>
       </div>
     </div>
@@ -233,26 +235,29 @@ function AccountMenu() {
   const { account, offline } = useAuth(useShallow((s) => ({ account: s.account, offline: s.offline })))
   if (!account) return null
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="link" size="xs" className="h-auto p-0 text-xs text-muted-foreground">
-          {offline && <span className="size-1.5 rounded-full bg-(--workspace-photos)" />}
-          {account.email}
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="center" className="w-64">
-        <DropdownMenuLabel className="font-normal">
-          <span className="block text-foreground">Signed in as {account.email}</span>
-          {offline && (
-            <span className="mt-1 block text-xs text-muted-foreground">
-              Offline. Deadlyne keeps working on this computer for up to {OFFLINE_GRACE_DAYS} days between check-ins.
-            </span>
-          )}
-        </DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => useUI.getState().openAccount()}>Account settings…</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => useAuth.getState().signOut()}>Sign out</DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      <span aria-hidden="true">·</span>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="link" size="xs" className="h-auto p-0 text-xs text-muted-foreground">
+            {offline && <span className="size-1.5 rounded-full bg-(--workspace-photos)" />}
+            {account.email}
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="center" className="w-64">
+          <DropdownMenuLabel className="font-normal">
+            <span className="block text-foreground">Signed in as {account.email}</span>
+            {offline && (
+              <span className="mt-1 block text-xs text-muted-foreground">
+                Offline. Deadlyne keeps working on this computer for up to {OFFLINE_GRACE_DAYS} days between check-ins.
+              </span>
+            )}
+          </DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => useUI.getState().openAccount()}>Account settings…</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => useAuth.getState().signOut()}>Sign out</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
   )
 }

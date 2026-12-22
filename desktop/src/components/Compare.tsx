@@ -21,8 +21,8 @@ export function Compare() {
   }, [comparison, left, right, setLoupe])
   if (!left || !right) return null
   return (
-    <div className="absolute inset-0 z-20 flex flex-col bg-background" aria-label="Compare photos">
-      <div className="flex min-h-0 flex-1 gap-px bg-border">
+    <div className="@container/compare absolute inset-0 z-20 flex flex-col bg-background" aria-label="Compare photos">
+      <div className="flex min-h-0 flex-1 flex-col gap-px bg-border @min-[32rem]/compare:flex-row">
         {[left, right].map((photo, i) => <ComparePane key={i} photo={photo} active={photo.id === focus} />)}
       </div>
       <div className={cn("flex shrink-0 items-center gap-2 border-t surface-bar px-3 text-xs", isIPad ? "h-12" : "h-10")}>
@@ -82,7 +82,7 @@ function ComparePane({ photo, active }: { photo: Photo; active: boolean }) {
   const select = () => useStore.getState().focusComparison(photo.id)
   const move = (delta: number) => { select(); useStore.getState().move(delta) }
   return (
-    <section className={cn("flex min-w-0 flex-1 flex-col bg-background", active && "ring-2 ring-inset ring-(--workspace-photos)")} aria-label={`${active ? "Active: " : ""}${photoFileName(photo, scope)}`}>
+    <section className={cn("flex min-h-0 min-w-0 flex-1 flex-col bg-background", active && "ring-2 ring-inset ring-(--workspace-photos)")} aria-label={`${active ? "Active: " : ""}${photoFileName(photo, scope)}`}>
       <div className={cn("flex shrink-0 items-center gap-1 border-b px-2", isIPad ? "h-12" : "h-10")}>
         <button type="button" className="min-w-0 flex-1 truncate rounded-sm px-1 text-left text-xs font-medium ipad:min-h-11" onClick={select} aria-pressed={active} title={photoFileName(photo, scope)}>{photoFileName(photo, scope)}</button>
         <Button variant="ghost" size={isIPad ? "icon-lg" : "icon-xs"} aria-label={photo.tagged ? "Untag photo" : "Tag photo"} aria-pressed={photo.tagged} onClick={() => { select(); useStore.getState().cull(() => ({ tagged: !photo.tagged })) }}><Check className={cn(photo.tagged && "text-(--workspace-photos)")} /></Button>
