@@ -1,6 +1,7 @@
 // The right-click (and ⋯) menus for shoots, folders and collections. Each menu is described once
 // as a list of entries and drawn as either a context menu or a dropdown.
 import { revealLabel, trashAction } from "@/lib/format"
+import { isAppStore } from "@/lib/distribution"
 import { LABELS } from "@/lib/api"
 import {
   deleteCollection,
@@ -184,7 +185,7 @@ export function folderMenu(path: string, ctx: FolderMenuContext = {}): MenuEntry
     { label: "New folder inside…", onSelect: () => newFolder(path) },
     { label: "Copy selected photos here", disabled: !canTransfer, onSelect: () => transferSelectionHere(path, false) },
     { label: "Move selected photos here", disabled: !canTransfer, onSelect: () => transferSelectionHere(path, true) },
-    { label: "Catalog scanning rules", sub: [
+    !isAppStore && { label: "Catalog scanning rules", sub: [
       { label: `${effectiveRule?.rule === "include" ? "✓ " : ""}Include when scanning`, onSelect: () => lib.setCatalogRule(path, "include") },
       { label: `${effectiveRule?.rule === "exclude" ? "✓ " : ""}Exclude when scanning`, onSelect: () => lib.setCatalogRule(path, "exclude") },
       { label: "Clear this folder’s rule…", disabled: !explicitRule, onSelect: async () => {

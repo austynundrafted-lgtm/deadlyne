@@ -5,7 +5,7 @@ import { useShallow } from "zustand/react/shallow"
 import { DEFAULT_COPYRIGHT, type Profile } from "@/lib/settings"
 import { useAuth } from "@/lib/auth"
 import { isIPad } from "@/lib/format"
-import { isMacAppStore } from "@/lib/distribution"
+import { isAppStore, isMacAppStore } from "@/lib/distribution"
 import { LocalDataImport } from "@/components/LocalDataImport"
 import { confirm } from "@/lib/prompts"
 import { useStore } from "@/store"
@@ -42,7 +42,8 @@ export function ProfileDialog() {
           <TabsList className={isIPad ? "w-full min-h-11" : "w-full"} aria-label="Settings sections">
             <TabsTrigger value="profile">Profile</TabsTrigger>
             <TabsTrigger value="account">Account</TabsTrigger>
-            <TabsTrigger value="catalog">Catalog</TabsTrigger>
+            {/* Nothing scans for these rules yet, and App Review can turn away unfinished features. */}
+            {!isAppStore && <TabsTrigger value="catalog">Catalog</TabsTrigger>}
             {isMacAppStore && <TabsTrigger value="data">Local data</TabsTrigger>}
           </TabsList>
           <TabsContent value="profile" className="pt-3">
@@ -92,7 +93,7 @@ export function ProfileDialog() {
               </DialogFooter>
             </form>
           </TabsContent>
-          <TabsContent value="catalog" className="pt-3"><CatalogSettings /></TabsContent>
+          {!isAppStore && <TabsContent value="catalog" className="pt-3"><CatalogSettings /></TabsContent>}
           <TabsContent value="account" className="pt-3"><AccountSettings close={close} /></TabsContent>
           {isMacAppStore && <TabsContent value="data"><LocalDataImport /></TabsContent>}
         </Tabs>
