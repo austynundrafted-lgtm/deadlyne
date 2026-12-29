@@ -4,9 +4,9 @@
 <!-- mac-handoff -->
 ## Latest checkpoint
 
-Workspace checkpoint for published revision `4f7962c994` on 2026-12-29. Check the current branch and local changes before continuing. Release status is recorded separately.
+Workspace checkpoint for published revision `c818166702` on 2026-12-29. Check the current branch and local changes before continuing. Release status is recorded separately.
 
-Recorded at 04:22:47-05:00.
+Recorded at 05:18:49-05:00.
 <!-- /mac-handoff -->
 
 ## 2026-12-26 · Shared workspace
