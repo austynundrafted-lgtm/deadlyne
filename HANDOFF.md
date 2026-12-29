@@ -1,6 +1,14 @@
 <!-- shared-workspace-2026 -->
 # Deadlyne handoff
 
+<!-- mac-handoff -->
+## Latest checkpoint
+
+Workspace checkpoint for published revision `46cc14bab6` on 2026-12-29. Check the current branch and local changes before continuing. Release status is recorded separately.
+
+Recorded at 03:54:24-05:00.
+<!-- /mac-handoff -->
+
 ## 2026-12-26 · Shared workspace
 
 Use `austynundrafted-lgtm/deadlyne` on `main`. Check local work and verify the remote branch before resuming. This handoff adds shared instructions only.
